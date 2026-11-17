@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Прототип – Система за управление на училищна библиотека</title>
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-light: #2563eb;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+    }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      background: var(--primary); color: #fff; padding: 14px 28px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    header h1 { font-size: 18px; margin: 0; }
+    nav { display: flex; gap: 8px; flex-wrap: wrap; }
+    nav button {
+      background: rgba(255,255,255,0.12); color: #fff; border: 1px solid rgba(255,255,255,0.25);
+      padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 14px;
+    }
+    nav button.active, nav button:hover { background: #fff; color: var(--primary); font-weight: 600; }
+    main { max-width: 1100px; margin: 24px auto; padding: 0 20px; }
+    .screen { display: none; }
+    .screen.active { display: block; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); }
+    .card .num { font-size: 28px; font-weight: 700; color: var(--primary); }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 20px; margin-bottom: 20px;
+    }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+    .panel-header h2 { margin: 0; font-size: 18px; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+    input, select {
+      padding: 9px 12px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px;
+    }
+    input[type="text"], input[type="password"] { min-width: 240px; }
+    .btn {
+      padding: 8px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500;
+    }
+    .btn-primary { background: var(--primary-light); color: #fff; }
+    .btn-primary:hover { background: var(--primary); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid var(--border); color: var(--text); }
+    .btn:disabled { background: #cbd5e1; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); }
+    th { background: #f1f5f9; font-weight: 600; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; display: inline-block; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-err { background: #fee2e2; color: #991b1b; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 5px; }
+    .form-group label { font-size: 13px; font-weight: 600; color: var(--muted); }
+    .alert { padding: 12px 16px; border-radius: 6px; margin-bottom: 16px; font-size: 14px; display: none; }
+    .alert.show { display: block; }
+    .alert-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .alert-err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .login-box { max-width: 400px; margin: 40px auto; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>📚 Училищна библиотека – Прототип (Спринт 3)</h1>
+  <nav id="mainNav">
+    <button class="active" onclick="showScreen('dashboard', this)">Табло</button>
+    <button onclick="showScreen('catalog', this)">Каталог с книги</button>
+    <button onclick="showScreen('loans', this)">Заемане и връщане</button>
+    <button onclick="showScreen('readers', this)">Читатели</button>
+    <button onclick="showScreen('overdue', this)">Просрочени</button>
+    <button onclick="showScreen('login', this)">Вход</button>
+  </nav>
+</header>
+
+<main>
+  <div id="globalAlert" class="alert"></div>
+
+  <!-- 1. ТАБЛО -->
+  <section id="dashboard" class="screen active">
+    <div class="cards">
+      <div class="card"><h3>Общо книги във фонда</h3><div class="num" id="statTotalBooks">13</div></div>
+      <div class="card"><h3>Свободни екземпляри</h3><div class="num" id="statAvailBooks">9</div></div>
+      <div class="card"><h3>Активно заети книги</h3><div class="num" id="statActiveLoans">4</div></div>
+      <div class="card"><h3>Просрочени заемания</h3><div class="num" style="color:var(--danger)" id="statOverdue">1</div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-header"><h2>Бързи действия</h2></div>
+      <div class="toolbar">
+        <button class="btn btn-primary" onclick="navTo('loans')">+ Ново заемане</button>
+        <button class="btn btn-outline" onclick="navTo('catalog')">Търсене в каталога</button>
+        <button class="btn btn-outline" onclick="navTo('overdue')">Преглед на просрочените</button>
+      </div>
+      <p style="color:var(--muted); font-size:14px; margin:0;">
+        * Бизнес правила: Срок за заемане 14 дни | Лимит до 3 книги на читател | Блокиране при просрочена книга.
+      </p>
+    </div>
+  </section>
+
+  <!-- 2. КАТАЛОГ -->
+  <section id="catalog" class="screen">
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Каталог с книги</h2>
+        <button class="btn btn-primary" onclick="toggleAddBook()">+ Добави книга</button>
+      </div>
+      <div id="addBookForm" style="display:none; background:#f8fafc; padding:14px; border-radius:8px; margin-bottom:16px; border:1px solid var(--border);">
+        <div class="form-grid">
+          <div class="form-group"><label>Инвентарен №</label><input id="newBookCode" type="text" placeholder="B-105" /></div>
+          <div class="form-group"><label>Заглавие</label><input id="newBookTitle" type="text" placeholder="Заглавие на книгата" /></div>
+          <div class="form-group"><label>Автор</label><input id="newBookAuthor" type="text" placeholder="Автор" /></div>
+          <div class="form-group"><label>Брой екземпляри</label><input id="newBookQty" type="number" value="2" min="1" /></div>
+        </div>
+        <button class="btn btn-success" onclick="addBook()">Запази книгата</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="bookSearch" placeholder="Търсене по заглавие, автор или инв. №..." oninput="renderCatalog()" />
+        <select id="genreFilter" onchange="renderCatalog()">
+          <option value="">Всички жанрове</option>
+          <option value="Българска класика">Българска класика</option>
+          <option value="Световна литература">Световна литература</option>
+          <option value="Научнопопулярна">Научнопопулярна</option>
+        </select>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Инв. №</th><th>Заглавие</th><th>Автор</th><th>Жанр</th><th>Наличност</th><th>Действие</th></tr>
+        </thead>
+        <tbody id="catalogBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 3. ЗАЕМАНЕ И ВРЪЩАНЕ -->
+  <section id="loans" class="screen">
+    <div class="panel">
+      <div class="panel-header"><h2>Регистриране на ново заемане</h2></div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>Читател (ученик / учител)</label>
+          <select id="loanReaderSelect"></select>
+        </div>
+        <div class="form-group">
+          <label>Книга</label>
+          <select id="loanBookSelect"></select>
+        </div>
+        <div class="form-group">
+          <label>Срок за връщане (14 дни)</label>
+          <input type="text" id="loanDueDate" readonly />
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="createLoan()">Регистрирай заемане</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header"><h2>Активни заемания (Връщане)</h2></div>
+      <table>
+        <thead>
+          <tr><th>Читател</th><th>Клас</th><th>Книга</th><th>Дата заемане</th><th>Краен срок</th><th>Статус</th><th>Действие</th></tr>
+        </thead>
+        <tbody id="loansBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. ЧИТАТЕЛИ -->
+  <section id="readers" class="screen">
+    <div class="panel">
+      <div class="panel-header"><h2>Регистър на читателите</h2></div>
+      <table>
+        <thead>
+          <tr><th>Име</th><th>Роля</th><th>Клас</th><th>Заети книги</th><th>Статус</th></tr>
+        </thead>
+        <tbody id="readersBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 5. ПРОСРОЧЕНИ -->
+  <section id="overdue" class="screen">
+    <div class="panel">
+      <div class="panel-header"><h2>Просрочени заемания</h2></div>
+      <table>
+        <thead>
+          <tr><th>Читател</th><th>Клас</th><th>Книга</th><th>Краен срок</th><th>Закъснение</th><th>Действие</th></tr>
+        </thead>
+        <tbody id="overdueBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 6. ВХОД -->
+  <section id="login" class="screen">
+    <div class="panel login-box">
+      <h2 style="margin-top:0;">Вход в системата</h2>
+      <div class="form-group" style="margin-bottom:12px;">
+        <label>Потребителско име</label>
+        <input type="text" value="bibliotekar" />
+      </div>
+      <div class="form-group" style="margin-bottom:16px;">
+        <label>Парола</label>
+        <input type="password" value="********" />
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="showAlert('Успешен вход като Библиотекар.', 'ok'); navTo('dashboard');">Вход (Библиотекар)</button>
+        <button class="btn btn-outline" onclick="navTo('catalog')">Режим Читател (Каталог)</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  const books = [
+    { id: 'B-101', title: 'Под игото', author: 'Иван Вазов', genre: 'Българска класика', total: 6, avail: 4 },
+    { id: 'B-102', title: 'Бай Ганьо', author: 'Алеко Константинов', genre: 'Българска класика', total: 3, avail: 0 },
+    { id: 'B-103', title: 'Тютюн', author: 'Димитър Димов', genre: 'Българска класика', total: 4, avail: 2 },
+    { id: 'B-104', title: 'Малкият принц', author: 'Антоан дьо Сент-Екзюпери', genre: 'Световна литература', total: 5, avail: 3 }
+  ];
+
+  const readers = [
+    { id: 1, name: 'Георги Петров', role: 'Ученик', cls: '10а' },
+    { id: 2, name: 'Мария Иванова', role: 'Ученик', cls: '9б' },
+    { id: 3, name: 'Николай Димитров', role: 'Ученик', cls: '11в' },
+    { id: 4, name: 'Елена Стоянова', role: 'Учител', cls: '—' }
+  ];
+
+  let loans = [
+    { id: 1, readerId: 3, bookId: 'B-102', loanDate: '2026-10-20', dueDate: '2026-11-03', overdueDays: 14 },
+    { id: 2, readerId: 2, bookId: 'B-101', loanDate: '2026-11-10', dueDate: '2026-11-24', overdueDays: 0 },
+    { id: 3, readerId: 1, bookId: 'B-103', loanDate: '2026-11-12', dueDate: '2026-11-26', overdueDays: 0 },
+    { id: 4, readerId: 4, bookId: 'B-104', loanDate: '2026-11-14', dueDate: '2026-11-28', overdueDays: 0 }
+  ];
+
+  function showAlert(msg, type) {
+    const el = document.getElementById('globalAlert');
+    el.textContent = msg;
+    el.className = 'alert show ' + (type === 'ok' ? 'alert-ok' : 'alert-err');
+    setTimeout(() => el.classList.remove('show'), 4500);
+  }
+
+  function showScreen(id, btn) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    if (btn) {
+      document.querySelectorAll('#mainNav button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    refreshAll();
+  }
+
+  function navTo(id) {
+    const btn = Array.from(document.querySelectorAll('#mainNav button')).find(b => b.getAttribute('onclick').includes(id));
+    showScreen(id, btn);
+  }
+
+  function quickBorrow(bookId) {
+    navTo('loans');
+    document.getElementById('loanBookSelect').value = bookId;
+  }
+
+  function toggleAddBook() {
+    const f = document.getElementById('addBookForm');
+    f.style.display = f.style.display === 'none' ? 'block' : 'none';
+  }
+
+  function addBook() {
+    const id = document.getElementById('newBookCode').value.trim();
+    const title = document.getElementById('newBookTitle').value.trim();
+    const author = document.getElementById('newBookAuthor').value.trim();
+    const total = parseInt(document.getElementById('newBookQty').value, 10);
+    if (!id || !title || !author || total < 1) {
+      showAlert('Моля, попълнете коректно всички полета за книгата.', 'err');
+      return;
+    }
+    books.push({ id, title, author, genre: 'Българска класика', total, avail: total });
+    toggleAddBook();
+    showAlert('Книгата "' + title + '" е добавена успешно.', 'ok');
+    refreshAll();
+  }
+
+  function createLoan() {
+    const readerId = parseInt(document.getElementById('loanReaderSelect').value, 10);
+    const bookId = document.getElementById('loanBookSelect').value;
+    const book = books.find(b => b.id === bookId);
+    const readerLoans = loans.filter(l => l.readerId === readerId);
+
+    if (!book || book.avail < 1) {
+      showAlert('Грешка (BR-03): Няма свободни екземпляри от избраната книга.', 'err');
+      return;
+    }
+    if (readerLoans.some(l => l.overdueDays > 0)) {
+      showAlert('Грешка (BR-04): Читателят има просрочена книга и не може да заема нови книги.', 'err');
+      return;
+    }
+    if (readerLoans.length >= 3) {
+      showAlert('Грешка (BR-01): Читателят е достигнал лимита от 3 заети книги.', 'err');
+      return;
+    }
+    if (readerLoans.some(l => l.bookId === bookId)) {
+      showAlert('Грешка (BR-05): Читателят вече е заел екземпляр от това заглавие.', 'err');
+      return;
+    }
+
+    book.avail -= 1;
+    loans.push({
+      id: Date.now(),
+      readerId,
+      bookId,
+      loanDate: '2026-11-17',
+      dueDate: document.getElementById('loanDueDate').value,
+      overdueDays: 0
+    });
+    showAlert('Заемането е регистрирано успешно (срок 14 дни).', 'ok');
+    refreshAll();
+  }
+
+  function returnBook(loanId) {
+    const idx = loans.findIndex(l => l.id === loanId);
+    if (idx === -1) return;
+    const loan = loans[idx];
+    const book = books.find(b => b.id === loan.bookId);
+    if (book) book.avail += 1;
+    loans.splice(idx, 1);
+    showAlert(
+      loan.overdueDays > 0
+        ? 'Книгата е върната (беше просрочена с ' + loan.overdueDays + ' дни).'
+        : 'Книгата е върната успешно.',
+      'ok'
+    );
+    refreshAll();
+  }
+
+  function renderCatalog() {
+    const q = document.getElementById('bookSearch').value.toLowerCase();
+    const g = document.getElementById('genreFilter').value;
+    const tbody = document.getElementById('catalogBody');
+    tbody.innerHTML = '';
+    books
+      .filter(b => (!g || b.genre === g) && (b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || b.id.toLowerCase().includes(q)))
+      .forEach(b => {
+        const badge = b.avail > 0
+          ? `<span class="badge badge-ok">Налична (${b.avail} / ${b.total})</span>`
+          : `<span class="badge badge-err">Изчерпана (0 / ${b.total})</span>`;
+        const action = b.avail > 0
+          ? `<button class="btn btn-primary" onclick="quickBorrow('${b.id}')">Заеми</button>`
+          : `<button class="btn" disabled>Няма наличност</button>`;
+        tbody.innerHTML += `<tr><td>${b.id}</td><td><strong>${b.title}</strong></td><td>${b.author}</td><td>${b.genre}</td><td>${badge}</td><td>${action}</td></tr>`;
+      });
+  }
+
+  function refreshAll() {
+    const totalBooks = books.reduce((s, b) => s + b.total, 0);
+    const availBooks = books.reduce((s, b) => s + b.avail, 0);
+    document.getElementById('statTotalBooks').textContent = totalBooks;
+    document.getElementById('statAvailBooks').textContent = availBooks;
+    document.getElementById('statActiveLoans').textContent = loans.length;
+    document.getElementById('statOverdue').textContent = loans.filter(l => l.overdueDays > 0).length;
+
+    renderCatalog();
+
+    // Selects
+    const rSel = document.getElementById('loanReaderSelect');
+    const prevR = rSel.value;
+    rSel.innerHTML = readers.map(r => `<option value="${r.id}">${r.name} (${r.cls})</option>`).join('');
+    if (prevR) rSel.value = prevR;
+
+    const bSel = document.getElementById('loanBookSelect');
+    const prevB = bSel.value;
+    bSel.innerHTML = books.map(b => `<option value="${b.id}">${b.title} – ${b.author} (свободни: ${b.avail})</option>`).join('');
+    if (prevB) bSel.value = prevB;
+
+    document.getElementById('loanDueDate').value = '2026-12-01';
+
+    // Active loans
+    const lBody = document.getElementById('loansBody');
+    lBody.innerHTML = '';
+    loans.forEach(l => {
+      const r = readers.find(x => x.id === l.readerId);
+      const b = books.find(x => x.id === l.bookId);
+      const st = l.overdueDays > 0
+        ? `<span class="badge badge-err">Просрочена с ${l.overdueDays} дни</span>`
+        : `<span class="badge badge-ok">В срок</span>`;
+      lBody.innerHTML += `<tr><td>${r.name}</td><td>${r.cls}</td><td>${b.title}</td><td>${l.loanDate}</td><td>${l.dueDate}</td><td>${st}</td><td><button class="btn btn-success" onclick="returnBook(${l.id})">Отбележи върната</button></td></tr>`;
+    });
+
+    // Readers
+    const rdBody = document.getElementById('readersBody');
+    rdBody.innerHTML = '';
+    readers.forEach(r => {
+      const rLoans = loans.filter(l => l.readerId === r.id);
+      const hasOverdue = rLoans.some(l => l.overdueDays > 0);
+      const st = hasOverdue
+        ? `<span class="badge badge-err">Блокиран (просрочие)</span>`
+        : `<span class="badge badge-ok">Активен</span>`;
+      rdBody.innerHTML += `<tr><td>${r.name}</td><td>${r.role}</td><td>${r.cls}</td><td>${rLoans.length} / 3</td><td>${st}</td></tr>`;
+    });
+
+    // Overdue
+    const oBody = document.getElementById('overdueBody');
+    oBody.innerHTML = '';
+    loans.filter(l => l.overdueDays > 0).forEach(l => {
+      const r = readers.find(x => x.id === l.readerId);
+      const b = books.find(x => x.id === l.bookId);
+      oBody.innerHTML += `<tr><td>${r.name}</td><td>${r.cls}</td><td>${b.title}</td><td>${l.dueDate}</td><td><span class="badge badge-err">Просрочена с ${l.overdueDays} дни</span></td><td><button class="btn btn-success" onclick="returnBook(${l.id})">Отбележи върната</button></td></tr>`;
+    });
+  }
+
+  refreshAll();
+</script>
+</body>
+</html>
