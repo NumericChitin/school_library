@@ -18,8 +18,8 @@
 - [x] Анализ, изисквания, потребителски истории и случаи на употреба
 - [x] Проектиране на UI прототип (`docs/prototype.html`)
 - [x] WPF модули за книги, екземпляри и читатели с валидация
-- [x] Автоматизирани тестове за CRUD и уникалност
-- [ ] Постоянно съхранение и модул „Заемания“
+- [x] SQLite съхранение, примерни данни и модул „Заемания“
+- [x] Автоматизирани тестове за CRUD, правила и заемане/връщане
 - [ ] Документация за крайния потребител
 - [ ] Представяне
 
@@ -31,19 +31,19 @@ project-management/   Backlog, итерации и екипни отговорн
 SchoolLibrary.sln     Решение с WPF приложението и тестовия проект
 src/
   Domain/             Модели и статуси
-  Application/        LibraryService и OperationResult
-  Storage/            ILibraryRepository и in-memory реализация
+  Application/        LibraryService, OperationResult и DatabaseSeeder
+  Storage/            ILibraryRepository и SQLite реализация
   App.xaml            WPF стартиране
-  UI/                 WPF изгледи и MVVM ViewModels
+  UI/                 WPF изгледи и MVVM ViewModels (книги, читатели, заеми)
 tests/
-  SchoolLibrary.Tests/ xUnit тестове за услугата и хранилището
+  SchoolLibrary.Tests/ xUnit тестове със самостоятелна временна SQLite база
   test_plan.md        Обхват и тестова стратегия
   test_cases.md       Проверени тестови случаи
 user-docs/            Ръководство за потребителя
 presentation/         Материали за защита
 ```
 
-Архитектурата използва WPF/MVVM с разделени UI, Application, Domain и Storage слоеве. `LibraryService` валидира операциите и връща `OperationResult<T>`; `ILibraryRepository` позволява тестове без UI. Текущото in-memory хранилище губи данните при затваряне на приложението. За диаграмите и решенията вижте [docs/05_architecture_and_data.md](docs/05_architecture_and_data.md) и [docs/07_decisions_and_changes.md](docs/07_decisions_and_changes.md).
+Архитектурата използва WPF/MVVM с разделени UI, Application, Domain и Storage слоеве. `LibraryService` валидира операциите и връща `OperationResult<T>`; `SqliteLibraryRepository` осигурява постоянно съхранение и транзакционни заемания/връщания. Базата се създава автоматично в `%LOCALAPPDATA%\SchoolLibrary\school_library.db`; при празна база се зареждат примерни книги, екземпляри, читатели и заеми. За архитектурата вижте [docs/05_architecture_and_data.md](docs/05_architecture_and_data.md).
 
 ## Стартиране и тестове
 
@@ -55,7 +55,7 @@ dotnet test SchoolLibrary.sln
 dotnet run --project src\SchoolLibrary.csproj
 ```
 
-След стартиране добавете заглавие от таба „Книги“, изберете го и добавете екземпляр; в таба „Читатели“ добавете читател с номер на карта. При дублиран инвентарен/читателски номер формата остава отворена и показва съобщение на български.
+При първо стартиране се зареждат демонстрационни данни. В таба „Заемания“ изберете активния читател Мария Иванова или Анна Николова и например „Под игото“ — `INV-002`, след което натиснете „Заеми“; срокът е 14 дни. Опитайте и повредения екземпляр, неактивния читател Николай Георгиев или Георги Петров с просрочено заемане, за да видите отказите. Изберете активно заемане и натиснете „Върни книга“; табът „Книги“ веднага показва екземпляра като наличен. Новите книги, екземпляри и читатели се появяват в падащите списъци без рестарт. Локалните `.db`, `-shm` и `-wal` файлове са игнорирани от Git.
 
 ## Работа с Git
 

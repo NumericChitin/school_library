@@ -79,6 +79,12 @@ public sealed class LibraryService
             return OperationResult<BookCopy>.Failure(error);
         }
 
+        if (copy.Status == BookCopyStatus.OnLoan)
+        {
+            return OperationResult<BookCopy>.Failure(
+                "Екземплярът може да бъде маркиран като зает само чрез регистриране на заемане.");
+        }
+
         if (_repository.GetBookCopyById(copy.Id) is not null)
         {
             return OperationResult<BookCopy>.Failure("Екземпляр с този идентификатор вече съществува.");
@@ -115,6 +121,21 @@ public sealed class LibraryService
         {
             return OperationResult<BookCopy>.Failure(
                 $"Инвентарният номер '{inventoryNumber}' вече съществува.");
+        }
+
+        var existingCopy = _repository.GetBookCopyById(copy.Id)!;
+        var hasActiveLoan = _repository.GetActiveLoans()
+            .Any(loan => loan.BookCopyId == copy.Id);
+        if (hasActiveLoan && (copy.Status != BookCopyStatus.OnLoan || copy.BookId != existingCopy.BookId))
+        {
+            return OperationResult<BookCopy>.Failure(
+                "Екземпляр с активно заемане не може да сменя книга или статус.");
+        }
+
+        if (!hasActiveLoan && copy.Status == BookCopyStatus.OnLoan)
+        {
+            return OperationResult<BookCopy>.Failure(
+                "Екземплярът може да бъде маркиран като зает само чрез регистриране на заемане.");
         }
 
         var normalized = NormalizeBookCopy(copy, inventoryNumber);
@@ -315,32 +336,177 @@ public sealed class LibraryService
             string.IsNullOrWhiteSpace(reader.Contact) ? null : reader.Contact.Trim(),
             reader.Status);
 
+    public IReadOnlyList<Loan> GetAllLoans() =>
+        _repository.GetAllLoans()
+            .OrderByDescending(loan => loan.LoanDate)
+            .ToList();
+
+    public IReadOnlyList<Loan> GetActiveLoans() =>
+        _repository.GetActiveLoans()
+            .OrderBy(loan => loan.DueDate)
+            .ToList();
+
+    public Loan? GetLoanById(Guid id) => _repository.GetLoanById(id);
+
+    public IReadOnlyList<Loan> GetOverdueLoans(DateOnly asOfDate) =>
+        _repository.GetActiveLoans()
+            .Where(loan => loan.DueDate < asOfDate)
+            .OrderBy(loan => loan.DueDate)
+            .ToList();
+
     /// <summary>Starts a loan for a reader and an available copy.</summary>
-    public Task<Loan> BorrowCopyAsync(
+    public OperationResult<Loan> BorrowCopy(Guid readerId, Guid bookCopyId) =>
+        BorrowCopy(readerId, bookCopyId, DateOnly.FromDateTime(DateTime.Today));
+
+    internal OperationResult<Loan> BorrowCopy(
         Guid readerId,
         Guid bookCopyId,
-        CancellationToken cancellationToken = default)
+        DateOnly date)
     {
-        // TODO: Apply loan rules and create the loan in a future sprint.
-        throw new NotImplementedException();
+        return _repository.ExecuteInTransaction(transaction =>
+        {
+            var reader = transaction.GetReaderById(readerId);
+            if (reader is null)
+            {
+                return OperationResult<Loan>.Failure("Избраният читател не съществува.");
+            }
+
+            if (reader.Status != ReaderStatus.Active)
+            {
+                return OperationResult<Loan>.Failure(
+                    $"Читателят '{reader.FullName}' е неактивен и няма право да заема книги.");
+            }
+
+            var copy = transaction.GetBookCopyById(bookCopyId);
+            if (copy is null)
+            {
+                return OperationResult<Loan>.Failure("Избраният екземпляр не съществува.");
+            }
+
+            if (copy.Status != BookCopyStatus.Available)
+            {
+                return OperationResult<Loan>.Failure(
+                    $"Екземплярът '{copy.InventoryNumber}' не е наличен за заемане.");
+            }
+
+            var activeLoans = transaction.GetAllLoans()
+                .Where(loan => loan.Status == LoanStatus.Active)
+                .ToList();
+
+            if (activeLoans.Any(loan =>
+                    loan.ReaderId == readerId &&
+                    loan.DueDate < date))
+            {
+                return OperationResult<Loan>.Failure(
+                    "Читателят има просрочено заемане и не може да заема нови книги преди връщането му.");
+            }
+
+            var readerLoans = activeLoans.Where(loan => loan.ReaderId == readerId).ToList();
+            if (readerLoans.Count >= MaximumActiveLoans)
+            {
+                return OperationResult<Loan>.Failure(
+                    $"Читателят е достигнал максималния лимит от {MaximumActiveLoans} едновременно заети книги.");
+            }
+
+            foreach (var activeLoan in readerLoans)
+            {
+                var existingCopy = transaction.GetBookCopyById(activeLoan.BookCopyId);
+                if (existingCopy?.BookId == copy.BookId)
+                {
+                    return OperationResult<Loan>.Failure(
+                        "Читателят вече има активно заемане на екземпляр от това заглавие.");
+                }
+            }
+
+            var loan = new Loan(
+                Guid.NewGuid(),
+                readerId,
+                bookCopyId,
+                date,
+                date.AddDays(LoanDurationDays),
+                returnDate: null);
+            var updatedCopy = new BookCopy(
+                copy.Id,
+                copy.BookId,
+                copy.InventoryNumber,
+                BookCopyStatus.OnLoan,
+                copy.Notes);
+
+            if (!transaction.AddLoan(loan))
+            {
+                return OperationResult<Loan>.Failure(
+                    $"Екземплярът '{copy.InventoryNumber}' вече има активно заемане.");
+            }
+
+            if (!transaction.UpdateBookCopy(updatedCopy))
+            {
+                return OperationResult<Loan>.Failure(
+                    "Статусът на екземпляра не беше запазен; заемането е отменено.");
+            }
+
+            transaction.Commit();
+            return OperationResult<Loan>.Success(loan);
+        });
     }
 
     /// <summary>Records the return of an active loan.</summary>
-    public Task ReturnLoanAsync(
-        Guid loanId,
-        DateOnly returnedOn,
-        CancellationToken cancellationToken = default)
+    public OperationResult<Loan> ReturnLoan(Guid loanId) =>
+        ReturnLoan(loanId, DateOnly.FromDateTime(DateTime.Today));
+
+    internal OperationResult<Loan> ReturnLoan(Guid loanId, DateOnly date)
     {
-        // TODO: Implement loan return and copy status updates in a future sprint.
-        throw new NotImplementedException();
+        return _repository.ExecuteInTransaction(transaction =>
+        {
+            var loan = transaction.GetLoanById(loanId);
+            if (loan is null)
+            {
+                return OperationResult<Loan>.Failure("Заемането не съществува.");
+            }
+
+            if (loan.Status != LoanStatus.Active)
+            {
+                return OperationResult<Loan>.Failure("Това заемане вече е приключено.");
+            }
+
+            if (date < loan.LoanDate)
+            {
+                return OperationResult<Loan>.Failure(
+                    "Датата на връщане не може да предхожда датата на заемане.");
+            }
+
+            var copy = transaction.GetBookCopyById(loan.BookCopyId);
+            if (copy is null || copy.Status != BookCopyStatus.OnLoan)
+            {
+                return OperationResult<Loan>.Failure(
+                    "Статусът на екземпляра не съответства на активното заемане.");
+            }
+
+            var returnedLoan = new Loan(
+                loan.Id,
+                loan.ReaderId,
+                loan.BookCopyId,
+                loan.LoanDate,
+                loan.DueDate,
+                date);
+            var availableCopy = new BookCopy(
+                copy.Id,
+                copy.BookId,
+                copy.InventoryNumber,
+                BookCopyStatus.Available,
+                copy.Notes);
+
+            if (!transaction.UpdateLoan(returnedLoan) ||
+                !transaction.UpdateBookCopy(availableCopy))
+            {
+                return OperationResult<Loan>.Failure(
+                    "Връщането не беше запазено; данните са оставени непроменени.");
+            }
+
+            transaction.Commit();
+            return OperationResult<Loan>.Success(returnedLoan);
+        });
     }
 
-    /// <summary>Gets active loans that are overdue on the supplied date.</summary>
-    public Task<IReadOnlyList<Loan>> GetOverdueLoansAsync(
-        DateOnly asOfDate,
-        CancellationToken cancellationToken = default)
-    {
-        // TODO: Implement overdue loan lookup in a future sprint.
-        throw new NotImplementedException();
-    }
+    public const int LoanDurationDays = 14;
+    public const int MaximumActiveLoans = 3;
 }

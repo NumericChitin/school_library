@@ -41,6 +41,7 @@ public sealed class ReadersViewModel : ObservableObject
 
     public ObservableCollection<ReaderRowViewModel> Readers { get; } = [];
     public ICollectionView ReadersView { get; }
+    public Action? DataChanged { get; set; }
     public ICommand NewReaderCommand { get; }
     public ICommand EditReaderCommand { get; }
     public ICommand SaveReaderCommand { get; }
@@ -180,6 +181,8 @@ public sealed class ReadersViewModel : ObservableObject
         ReadersView.Refresh();
     }
 
+    public void RefreshData() => RefreshReaders();
+
     private void BeginAddReader()
     {
         IsEditingReader = false;
@@ -254,6 +257,7 @@ public sealed class ReadersViewModel : ObservableObject
             : "Читателят е добавен успешно.";
         BeginAddReader();
         RefreshReaders(savedReader.Id);
+        DataChanged?.Invoke();
         ShowReaderMessage(successMessage);
     }
 

@@ -8,8 +8,19 @@ public sealed class MainViewModel
     {
         Books = new BooksViewModel(libraryService);
         Readers = new ReadersViewModel(libraryService);
+        Loans = new LoansViewModel(libraryService, RefreshAfterLoanChange);
+        Books.DataChanged = Loans.RefreshData;
+        Readers.DataChanged = Loans.RefreshData;
     }
 
     public BooksViewModel Books { get; }
     public ReadersViewModel Readers { get; }
+    public LoansViewModel Loans { get; }
+
+    private void RefreshAfterLoanChange()
+    {
+        Books.RefreshData();
+        Readers.RefreshData();
+        Loans.RefreshData();
+    }
 }

@@ -8,23 +8,23 @@ namespace SchoolLibrary.Tests;
 public sealed class LibraryServiceTests
 {
     [Fact]
-    public void AddGetAndUpdateBook()
+    public void AddGetAndUpdateBookPersistsInSqlite()
     {
-        var service = CreateService();
+        using var database = CreateDatabase();
         var book = CreateBook(title: "  Под игото  ");
 
-        var added = service.AddBook(book);
+        var added = database.Service.AddBook(book);
 
         Assert.True(added.IsSuccess);
         Assert.Equal("Под игото", added.Value!.Title);
-        Assert.Same(added.Value, service.GetBookById(book.Id));
-        Assert.Single(service.GetAllBooks());
+        Assert.Single(database.Service.GetAllBooks());
 
-        var updated = service.UpdateBook(
+        var updated = database.Service.UpdateBook(
             new Book(book.Id, "Ново заглавие", book.Author, book.Genre, book.PublicationYear));
 
         Assert.True(updated.IsSuccess);
-        Assert.Equal("Ново заглавие", service.GetBookById(book.Id)!.Title);
+        var reopened = new LibraryService(new SqliteLibraryRepository(database.Path));
+        Assert.Equal("Ново заглавие", reopened.GetBookById(book.Id)!.Title);
     }
 
     [Theory]
@@ -39,20 +39,20 @@ public sealed class LibraryServiceTests
         int year,
         string expectedMessage)
     {
-        var service = CreateService();
-        var result = service.AddBook(new Book(Guid.NewGuid(), title, author, genre, year));
+        using var database = CreateDatabase();
+        var result = database.Service.AddBook(new Book(Guid.NewGuid(), title, author, genre, year));
 
         Assert.False(result.IsSuccess);
         Assert.Contains(expectedMessage, result.ErrorMessage);
-        Assert.Empty(service.GetAllBooks());
+        Assert.Empty(database.Service.GetAllBooks());
     }
 
     [Fact]
     public void AddGetAndUpdateBookCopyAllowsKeepingItsInventoryNumber()
     {
-        var service = CreateService();
+        using var database = CreateDatabase();
         var book = CreateBook();
-        Assert.True(service.AddBook(book).IsSuccess);
+        Assert.True(database.Service.AddBook(book).IsSuccess);
         var copy = new BookCopy(
             Guid.NewGuid(),
             book.Id,
@@ -60,98 +60,101 @@ public sealed class LibraryServiceTests
             BookCopyStatus.Available,
             "Почти нова");
 
-        var added = service.AddBookCopy(copy);
+        var added = database.Service.AddBookCopy(copy);
 
         Assert.True(added.IsSuccess);
         Assert.Equal("INV-001", added.Value!.InventoryNumber);
-        Assert.Same(added.Value, service.GetCopiesByBookId(book.Id).Single());
-        Assert.Single(service.GetAllCopies());
+        Assert.Single(database.Service.GetCopiesByBookId(book.Id));
+        var manuallyOnLoan = database.Service.AddBookCopy(
+            CreateCopy(book.Id, "INV-MANUAL", BookCopyStatus.OnLoan));
+        Assert.False(manuallyOnLoan.IsSuccess);
+        Assert.Contains("само чрез регистриране на заемане", manuallyOnLoan.ErrorMessage);
 
-        var updated = service.UpdateBookCopy(
+        var updated = database.Service.UpdateBookCopy(
             new BookCopy(copy.Id, book.Id, " inv-001 ", BookCopyStatus.Damaged, "Поправена корица"));
 
         Assert.True(updated.IsSuccess);
-        Assert.Equal(BookCopyStatus.Damaged, service.GetCopiesByBookId(book.Id).Single().Status);
+        Assert.Equal(BookCopyStatus.Damaged, database.Service.GetBookCopyById(copy.Id)!.Status);
         Assert.Equal("Поправена корица", updated.Value!.Notes);
     }
 
     [Fact]
-    public void AddBookCopyRejectsBlankInventoryNumber()
+    public void AddBookCopyRejectsBlankInventoryNumberAndMissingBook()
     {
-        var service = CreateService();
-        var book = CreateBook();
-        Assert.True(service.AddBook(book).IsSuccess);
+        using var database = CreateDatabase();
 
-        var result = service.AddBookCopy(
-            new BookCopy(Guid.NewGuid(), book.Id, " \t ", BookCopyStatus.Available));
+        var blank = database.Service.AddBookCopy(
+            new BookCopy(Guid.NewGuid(), Guid.NewGuid(), " \t ", BookCopyStatus.Available));
+        Assert.False(blank.IsSuccess);
+        Assert.Equal("Инвентарният номер е задължителен.", blank.ErrorMessage);
 
-        Assert.False(result.IsSuccess);
-        Assert.Equal("Инвентарният номер е задължителен.", result.ErrorMessage);
-    }
-
-    [Fact]
-    public void AddBookCopyRejectsMissingBook()
-    {
-        var service = CreateService();
-
-        var result = service.AddBookCopy(
+        var missingBook = database.Service.AddBookCopy(
             new BookCopy(Guid.NewGuid(), Guid.NewGuid(), "INV-001", BookCopyStatus.Available));
-
-        Assert.False(result.IsSuccess);
-        Assert.Equal("Не може да се добави екземпляр към несъществуваща книга.", result.ErrorMessage);
-        Assert.Empty(service.GetAllCopies());
+        Assert.False(missingBook.IsSuccess);
+        Assert.Equal("Не може да се добави екземпляр към несъществуваща книга.", missingBook.ErrorMessage);
+        Assert.Empty(database.Service.GetAllCopies());
     }
 
     [Fact]
-    public void AddBookCopyRejectsInventoryNumberWithDifferentCaseAndWhitespace()
+    public void AddAndUpdateBookCopyEnforceCaseInsensitiveUniqueInventoryNumbers()
     {
-        var service = CreateService();
+        using var database = CreateDatabase();
         var book = CreateBook();
-        Assert.True(service.AddBook(book).IsSuccess);
-        Assert.True(service.AddBookCopy(
-            new BookCopy(Guid.NewGuid(), book.Id, "INV-001", BookCopyStatus.Available)).IsSuccess);
+        Assert.True(database.Service.AddBook(book).IsSuccess);
+        var firstCopy = CreateCopy(book.Id, "INV-001");
+        var secondCopy = CreateCopy(book.Id, "INV-002");
+        Assert.True(database.Service.AddBookCopy(firstCopy).IsSuccess);
+        Assert.True(database.Service.AddBookCopy(secondCopy).IsSuccess);
 
-        var result = service.AddBookCopy(
-            new BookCopy(Guid.NewGuid(), book.Id, " inv-001 ", BookCopyStatus.Available));
+        var duplicate = database.Service.AddBookCopy(CreateCopy(book.Id, " inv-001 "));
+        Assert.False(duplicate.IsSuccess);
+        Assert.Equal("Инвентарният номер 'inv-001' вече съществува.", duplicate.ErrorMessage);
 
-        Assert.False(result.IsSuccess);
-        Assert.Equal("Инвентарният номер 'inv-001' вече съществува.", result.ErrorMessage);
-        Assert.Single(service.GetAllCopies());
-    }
-
-    [Fact]
-    public void UpdateBookCopyRejectsAnotherCopiesInventoryNumber()
-    {
-        var service = CreateService();
-        var book = CreateBook();
-        Assert.True(service.AddBook(book).IsSuccess);
-        var firstCopy = new BookCopy(Guid.NewGuid(), book.Id, "INV-001", BookCopyStatus.Available);
-        var secondCopy = new BookCopy(Guid.NewGuid(), book.Id, "INV-002", BookCopyStatus.Available);
-        Assert.True(service.AddBookCopy(firstCopy).IsSuccess);
-        Assert.True(service.AddBookCopy(secondCopy).IsSuccess);
-
-        var result = service.UpdateBookCopy(
+        var duplicateUpdate = database.Service.UpdateBookCopy(
             new BookCopy(secondCopy.Id, book.Id, " inv-001 ", BookCopyStatus.Available));
+        Assert.False(duplicateUpdate.IsSuccess);
+        Assert.Equal("INV-002", database.Service.GetBookCopyById(secondCopy.Id)!.InventoryNumber);
+    }
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains("Инвентарният номер", result.ErrorMessage);
-        Assert.Equal("INV-002", service.GetBookCopyById(secondCopy.Id)!.InventoryNumber);
+    [Fact]
+    public void SqliteConstraintsRejectMissingParentAndDuplicateIdentifiers()
+    {
+        using var database = CreateDatabase();
+        var book = CreateBook();
+        var copy = CreateCopy(book.Id, "INV-001");
+        var reader = CreateReader("CARD-1");
+        Assert.True(database.Service.AddBook(book).IsSuccess);
+        Assert.True(database.Service.AddBookCopy(copy).IsSuccess);
+        Assert.True(database.Service.AddReader(reader).IsSuccess);
+
+        var invalidForeignKey = database.Repository.ExecuteInTransaction(
+            transaction => transaction.AddBookCopy(
+                CreateCopy(Guid.NewGuid(), "INV-MISSING-PARENT")));
+        var duplicateInventory = database.Repository.ExecuteInTransaction(
+            transaction => transaction.AddBookCopy(CreateCopy(book.Id, " inv-001 ")));
+        var duplicateReaderNumber = database.Repository.ExecuteInTransaction(
+            transaction => transaction.AddReader(CreateReader(" card-1 ")));
+
+        Assert.False(invalidForeignKey);
+        Assert.False(duplicateInventory);
+        Assert.False(duplicateReaderNumber);
+        Assert.Single(database.Service.GetAllCopies());
+        Assert.Single(database.Service.GetAllReaders());
     }
 
     [Fact]
     public void AddGetAndUpdateReaderAllowsKeepingTheirReaderNumber()
     {
-        var service = CreateService();
+        using var database = CreateDatabase();
         var reader = CreateReader(readerNumber: "  R-001  ");
 
-        var added = service.AddReader(reader);
+        var added = database.Service.AddReader(reader);
 
         Assert.True(added.IsSuccess);
         Assert.Equal("R-001", added.Value!.ReaderNumber);
-        Assert.Same(added.Value, service.GetReaderById(reader.Id));
-        Assert.Single(service.GetAllReaders());
+        Assert.Single(database.Service.GetAllReaders());
 
-        var updated = service.UpdateReader(
+        var updated = database.Service.UpdateReader(
             new Reader(
                 reader.Id,
                 " R-001 ",
@@ -162,7 +165,7 @@ public sealed class LibraryServiceTests
                 "maria@example.test"));
 
         Assert.True(updated.IsSuccess);
-        Assert.Equal("Мария Иванова", service.GetReaderById(reader.Id)!.FullName);
+        Assert.Equal("Мария Иванова", database.Service.GetReaderById(reader.Id)!.FullName);
         Assert.Equal("R-001", updated.Value!.ReaderNumber);
     }
 
@@ -174,38 +177,29 @@ public sealed class LibraryServiceTests
         string fullName,
         string expectedMessage)
     {
-        var service = CreateService();
-        var result = service.AddReader(
+        using var database = CreateDatabase();
+        var result = database.Service.AddReader(
             new Reader(Guid.NewGuid(), readerNumber, fullName, ReaderType.Student, "10а", 1, null));
 
         Assert.False(result.IsSuccess);
         Assert.Equal(expectedMessage, result.ErrorMessage);
-        Assert.Empty(service.GetAllReaders());
+        Assert.Empty(database.Service.GetAllReaders());
     }
 
     [Fact]
-    public void AddReaderRejectsDuplicateNumberIgnoringCaseAndWhitespace()
+    public void AddAndUpdateReaderEnforceCaseInsensitiveUniqueNumbers()
     {
-        var service = CreateService();
-        Assert.True(service.AddReader(CreateReader(readerNumber: "CARD-7")).IsSuccess);
-
-        var result = service.AddReader(CreateReader(readerNumber: " card-7 "));
-
-        Assert.False(result.IsSuccess);
-        Assert.Equal("Идентификаторът на читателя 'card-7' вече съществува.", result.ErrorMessage);
-        Assert.Single(service.GetAllReaders());
-    }
-
-    [Fact]
-    public void UpdateReaderRejectsAnotherReadersNumber()
-    {
-        var service = CreateService();
+        using var database = CreateDatabase();
         var firstReader = CreateReader(readerNumber: "CARD-1");
         var secondReader = CreateReader(readerNumber: "CARD-2");
-        Assert.True(service.AddReader(firstReader).IsSuccess);
-        Assert.True(service.AddReader(secondReader).IsSuccess);
+        Assert.True(database.Service.AddReader(firstReader).IsSuccess);
+        Assert.True(database.Service.AddReader(secondReader).IsSuccess);
 
-        var result = service.UpdateReader(
+        var duplicate = database.Service.AddReader(CreateReader(readerNumber: " card-1 "));
+        Assert.False(duplicate.IsSuccess);
+        Assert.Contains("Идентификаторът на читателя", duplicate.ErrorMessage);
+
+        var duplicateUpdate = database.Service.UpdateReader(
             new Reader(
                 secondReader.Id,
                 " card-1 ",
@@ -214,41 +208,271 @@ public sealed class LibraryServiceTests
                 secondReader.ClassName,
                 secondReader.ClassNumber,
                 secondReader.Contact));
+        Assert.False(duplicateUpdate.IsSuccess);
+        Assert.Equal("CARD-2", database.Service.GetReaderById(secondReader.Id)!.ReaderNumber);
 
-        Assert.False(result.IsSuccess);
-        Assert.Contains("Идентификаторът на читателя", result.ErrorMessage);
-        Assert.Equal("CARD-2", service.GetReaderById(secondReader.Id)!.ReaderNumber);
+        var ownNumberUpdate = database.Service.UpdateReader(
+            new Reader(firstReader.Id, " card-1 ", "Променено име", firstReader.Type,
+                firstReader.ClassName, firstReader.ClassNumber, firstReader.Contact));
+        Assert.True(ownNumberUpdate.IsSuccess);
+        Assert.Equal("card-1", database.Service.GetReaderById(firstReader.Id)!.ReaderNumber);
     }
 
     [Fact]
-    public void UpdateReaderCanKeepOwnIdentifierAfterOtherReaderIsAdded()
+    public void BorrowCopyCreatesFourteenDayLoanAndPersistsCopyStatus()
     {
-        var service = CreateService();
-        var reader = CreateReader(readerNumber: "CARD-1");
-        Assert.True(service.AddReader(reader).IsSuccess);
-        Assert.True(service.AddReader(CreateReader(readerNumber: "CARD-2")).IsSuccess);
+        using var database = CreateDatabase();
+        var (book, copy, reader) = AddBorrowableRecords(database.Service);
+        var loanDate = new DateOnly(2026, 12, 1);
 
-        var result = service.UpdateReader(
-            new Reader(
-                reader.Id,
-                " card-1 ",
-                "Променено име",
-                reader.Type,
-                reader.ClassName,
-                reader.ClassNumber,
-                reader.Contact));
+        var result = database.Service.BorrowCopy(reader.Id, copy.Id, loanDate);
 
         Assert.True(result.IsSuccess);
-        Assert.Equal("card-1", service.GetReaderById(reader.Id)!.ReaderNumber);
+        Assert.Equal(loanDate, result.Value!.LoanDate);
+        Assert.Equal(loanDate.AddDays(14), result.Value.DueDate);
+        Assert.Equal(LoanStatus.Active, result.Value.Status);
+
+        var restartedService = new LibraryService(new SqliteLibraryRepository(database.Path));
+        Assert.Equal(BookCopyStatus.OnLoan, restartedService.GetBookCopyById(copy.Id)!.Status);
+        Assert.Equal(result.Value.Id, restartedService.GetAllLoans().Single().Id);
+        Assert.Equal(book.Id, restartedService.GetBookCopyById(copy.Id)!.BookId);
+        var manualStatusChange = restartedService.UpdateBookCopy(
+            new BookCopy(copy.Id, book.Id, copy.InventoryNumber, BookCopyStatus.Available));
+        Assert.False(manualStatusChange.IsSuccess);
     }
 
-    private static LibraryService CreateService() =>
-        new(new InMemoryLibraryRepository());
+    [Fact]
+    public void BorrowingAnAlreadyLoanedCopyIsRejectedWithoutSecondActiveLoan()
+    {
+        using var database = CreateDatabase();
+        var (_, copy, reader) = AddBorrowableRecords(database.Service);
+        Assert.True(database.Service.BorrowCopy(reader.Id, copy.Id).IsSuccess);
+
+        var duplicate = database.Service.BorrowCopy(reader.Id, copy.Id);
+
+        Assert.False(duplicate.IsSuccess);
+        Assert.Contains("не е наличен", duplicate.ErrorMessage);
+        Assert.Single(database.Service.GetAllLoans());
+        Assert.Single(database.Service.GetAllLoans(), loan => loan.Status == LoanStatus.Active);
+    }
+
+    [Theory]
+    [InlineData(BookCopyStatus.Damaged)]
+    [InlineData(BookCopyStatus.Lost)]
+    public void BorrowingUnavailableCopyIsRejected(BookCopyStatus status)
+    {
+        using var database = CreateDatabase();
+        var (book, _, reader) = AddBorrowableRecords(database.Service);
+        var unavailableCopy = CreateCopy(book.Id, "INV-NO", status);
+        Assert.True(database.Service.AddBookCopy(unavailableCopy).IsSuccess);
+
+        var result = database.Service.BorrowCopy(reader.Id, unavailableCopy.Id);
+
+        Assert.False(result.IsSuccess);
+        Assert.Contains("не е наличен", result.ErrorMessage);
+        Assert.Empty(database.Service.GetAllLoans());
+    }
+
+    [Fact]
+    public void BorrowingRejectsMissingReaderOrCopyAndInactiveReader()
+    {
+        using var database = CreateDatabase();
+        var (book, copy, reader) = AddBorrowableRecords(database.Service);
+
+        var missingReader = database.Service.BorrowCopy(Guid.NewGuid(), copy.Id);
+        Assert.False(missingReader.IsSuccess);
+        Assert.Equal("Избраният читател не съществува.", missingReader.ErrorMessage);
+
+        var missingCopy = database.Service.BorrowCopy(reader.Id, Guid.NewGuid());
+        Assert.False(missingCopy.IsSuccess);
+        Assert.Equal("Избраният екземпляр не съществува.", missingCopy.ErrorMessage);
+
+        var inactiveReader = CreateReader("INACTIVE", status: ReaderStatus.Inactive);
+        Assert.True(database.Service.AddReader(inactiveReader).IsSuccess);
+        var inactiveResult = database.Service.BorrowCopy(inactiveReader.Id, copy.Id);
+        Assert.False(inactiveResult.IsSuccess);
+        Assert.Contains("неактивен", inactiveResult.ErrorMessage);
+        Assert.Empty(database.Service.GetAllLoans());
+        Assert.Equal(book.Id, database.Service.GetBookCopyById(copy.Id)!.BookId);
+    }
+
+    [Fact]
+    public void BorrowingIsBlockedForOverdueReaderOrWhenThreeLoansAreActive()
+    {
+        using var database = CreateDatabase();
+        var reader = CreateReader();
+        Assert.True(database.Service.AddReader(reader).IsSuccess);
+        var books = Enumerable.Range(1, 5).Select(index => CreateBook($"Книга {index}")).ToArray();
+        foreach (var book in books)
+        {
+            Assert.True(database.Service.AddBook(book).IsSuccess);
+        }
+
+        var copies = books.Select((book, index) => CreateCopy(book.Id, $"INV-{index}")).ToArray();
+        foreach (var copy in copies)
+        {
+            Assert.True(database.Service.AddBookCopy(copy).IsSuccess);
+        }
+
+        var today = new DateOnly(2026, 12, 22);
+        Assert.True(database.Service.BorrowCopy(reader.Id, copies[0].Id, today.AddDays(-20)).IsSuccess);
+        Assert.Single(database.Service.GetOverdueLoans(today));
+        var overdueAttempt = database.Service.BorrowCopy(reader.Id, copies[1].Id, today);
+        Assert.False(overdueAttempt.IsSuccess);
+        Assert.Contains("просрочено", overdueAttempt.ErrorMessage);
+
+        using var limitDatabase = CreateDatabase();
+        var limitReader = CreateReader();
+        Assert.True(limitDatabase.Service.AddReader(limitReader).IsSuccess);
+        var limitBooks = Enumerable.Range(1, 4).Select(index => CreateBook($"Заглавие {index}")).ToArray();
+        foreach (var book in limitBooks)
+        {
+            Assert.True(limitDatabase.Service.AddBook(book).IsSuccess);
+        }
+
+        var limitCopies = limitBooks.Select((book, index) => CreateCopy(book.Id, $"LIM-{index}")).ToArray();
+        foreach (var copy in limitCopies)
+        {
+            Assert.True(limitDatabase.Service.AddBookCopy(copy).IsSuccess);
+        }
+
+        for (var index = 0; index < LibraryService.MaximumActiveLoans; index++)
+        {
+            Assert.True(limitDatabase.Service.BorrowCopy(limitReader.Id, limitCopies[index].Id, today).IsSuccess);
+        }
+
+        var atLimit = limitDatabase.Service.BorrowCopy(limitReader.Id, limitCopies[3].Id, today);
+        Assert.False(atLimit.IsSuccess);
+        Assert.Contains("лимит от 3", atLimit.ErrorMessage);
+        Assert.Equal(3, limitDatabase.Service.GetActiveLoans().Count);
+    }
+
+    [Fact]
+    public void BorrowingAnotherCopyOfSameTitleIsRejected()
+    {
+        using var database = CreateDatabase();
+        var (book, firstCopy, reader) = AddBorrowableRecords(database.Service);
+        var secondCopy = CreateCopy(book.Id, "INV-002");
+        Assert.True(database.Service.AddBookCopy(secondCopy).IsSuccess);
+        Assert.True(database.Service.BorrowCopy(reader.Id, firstCopy.Id).IsSuccess);
+
+        var duplicateTitle = database.Service.BorrowCopy(reader.Id, secondCopy.Id);
+
+        Assert.False(duplicateTitle.IsSuccess);
+        Assert.Contains("вече има активно заемане", duplicateTitle.ErrorMessage);
+        Assert.Single(database.Service.GetActiveLoans());
+    }
+
+    [Fact]
+    public async Task ConcurrentBorrowingOfOneCopyCreatesOnlyOneActiveLoan()
+    {
+        using var database = CreateDatabase();
+        var (book, copy, firstReader) = AddBorrowableRecords(database.Service);
+        var secondReader = CreateReader("R-002");
+        Assert.True(database.Service.AddReader(secondReader).IsSuccess);
+
+        var results = await Task.WhenAll(
+            Task.Run(() => database.Service.BorrowCopy(firstReader.Id, copy.Id)),
+            Task.Run(() => database.Service.BorrowCopy(secondReader.Id, copy.Id)));
+
+        Assert.Single(results, result => result.IsSuccess);
+        Assert.Single(database.Service.GetActiveLoans());
+        Assert.Equal(BookCopyStatus.OnLoan, database.Service.GetBookCopyById(copy.Id)!.Status);
+        Assert.Equal(book.Id, database.Service.GetBookCopyById(copy.Id)!.BookId);
+    }
+
+    [Fact]
+    public void ReturnLoanReleasesCopyAndAllowsSubsequentBorrow()
+    {
+        using var database = CreateDatabase();
+        var (_, copy, reader) = AddBorrowableRecords(database.Service);
+        var borrowed = database.Service.BorrowCopy(reader.Id, copy.Id, new DateOnly(2026, 12, 1));
+        Assert.True(borrowed.IsSuccess);
+
+        var returnDate = new DateOnly(2026, 12, 10);
+        var returned = database.Service.ReturnLoan(borrowed.Value!.Id, returnDate);
+
+        Assert.True(returned.IsSuccess);
+        Assert.Equal(LoanStatus.Returned, returned.Value!.Status);
+        Assert.Equal(returnDate, returned.Value.ReturnDate);
+        Assert.Equal(BookCopyStatus.Available, database.Service.GetBookCopyById(copy.Id)!.Status);
+        Assert.Empty(database.Service.GetOverdueLoans(new DateOnly(2026, 12, 22)));
+        Assert.True(database.Service.BorrowCopy(reader.Id, copy.Id, returnDate).IsSuccess);
+    }
+
+    [Fact]
+    public void ReturningUnknownOrAlreadyReturnedLoanIsRejected()
+    {
+        using var database = CreateDatabase();
+        var (_, copy, reader) = AddBorrowableRecords(database.Service);
+        var unknown = database.Service.ReturnLoan(Guid.NewGuid());
+        Assert.False(unknown.IsSuccess);
+        Assert.Equal("Заемането не съществува.", unknown.ErrorMessage);
+
+        var borrowed = database.Service.BorrowCopy(reader.Id, copy.Id);
+        Assert.True(borrowed.IsSuccess);
+        Assert.True(database.Service.ReturnLoan(borrowed.Value!.Id).IsSuccess);
+
+        var returnedAgain = database.Service.ReturnLoan(borrowed.Value.Id);
+        Assert.False(returnedAgain.IsSuccess);
+        Assert.Equal("Това заемане вече е приключено.", returnedAgain.ErrorMessage);
+        Assert.Equal(BookCopyStatus.Available, database.Service.GetBookCopyById(copy.Id)!.Status);
+    }
+
+    [Fact]
+    public void SeederLoadsDemoDataOnlyOnceWithConsistentLoanStatuses()
+    {
+        using var database = CreateDatabase();
+        var seeder = new DatabaseSeeder(database.Repository);
+
+        seeder.SeedIfEmpty();
+        seeder.SeedIfEmpty();
+
+        Assert.Equal(6, database.Service.GetAllBooks().Count);
+        Assert.Equal(12, database.Service.GetAllCopies().Count);
+        Assert.Equal(5, database.Service.GetAllReaders().Count);
+        Assert.Equal(3, database.Service.GetAllLoans().Count);
+        Assert.Equal(2, database.Service.GetActiveLoans().Count);
+        var returnedLoan = Assert.Single(
+            database.Service.GetAllLoans(),
+            loan => loan.Status == LoanStatus.Returned);
+        Assert.NotNull(returnedLoan.ReturnDate);
+        Assert.Equal(
+            BookCopyStatus.Available,
+            database.Service.GetBookCopyById(returnedLoan.BookCopyId)!.Status);
+        Assert.All(
+            database.Service.GetActiveLoans(),
+            loan => Assert.Equal(BookCopyStatus.OnLoan, database.Service.GetBookCopyById(loan.BookCopyId)!.Status));
+        Assert.Contains(database.Service.GetAllCopies(), copy => copy.Status == BookCopyStatus.Damaged);
+        Assert.Contains(database.Service.GetAllReaders(), reader => reader.Status == ReaderStatus.Inactive);
+    }
+
+    private static TestDatabase CreateDatabase() => new();
+
+    private static (Book Book, BookCopy Copy, Reader Reader) AddBorrowableRecords(
+        LibraryService service)
+    {
+        var book = CreateBook();
+        var copy = CreateCopy(book.Id, "INV-001");
+        var reader = CreateReader();
+        Assert.True(service.AddBook(book).IsSuccess);
+        Assert.True(service.AddBookCopy(copy).IsSuccess);
+        Assert.True(service.AddReader(reader).IsSuccess);
+        return (book, copy, reader);
+    }
 
     private static Book CreateBook(string title = "Книга") =>
         new(Guid.NewGuid(), title, "Автор", "Роман", 2020);
 
-    private static Reader CreateReader(string readerNumber = "R-001") =>
+    private static BookCopy CreateCopy(
+        Guid bookId,
+        string inventoryNumber,
+        BookCopyStatus status = BookCopyStatus.Available) =>
+        new(Guid.NewGuid(), bookId, inventoryNumber, status);
+
+    private static Reader CreateReader(
+        string readerNumber = "R-001",
+        ReaderStatus status = ReaderStatus.Active) =>
         new(
             Guid.NewGuid(),
             readerNumber,
@@ -256,5 +480,34 @@ public sealed class LibraryServiceTests
             ReaderType.Student,
             "10а",
             1,
-            "maria@example.test");
+            "maria@example.test",
+            status);
+
+    private sealed class TestDatabase : IDisposable
+    {
+        public TestDatabase()
+        {
+            Path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                $"school-library-test-{Guid.NewGuid():N}.db");
+            Repository = new SqliteLibraryRepository(Path);
+            Repository.Initialize();
+            Service = new LibraryService(Repository);
+        }
+
+        public string Path { get; }
+        public SqliteLibraryRepository Repository { get; }
+        public LibraryService Service { get; }
+
+        public void Dispose()
+        {
+            foreach (var file in new[] { Path, $"{Path}-shm", $"{Path}-wal" })
+            {
+                if (File.Exists(file))
+                {
+                    File.Delete(file);
+                }
+            }
+        }
+    }
 }

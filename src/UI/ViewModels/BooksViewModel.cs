@@ -53,6 +53,7 @@ public sealed class BooksViewModel : ObservableObject
     public ObservableCollection<BookCatalogItem> Books { get; } = [];
     public ObservableCollection<BookCopyRowViewModel> Copies { get; } = [];
     public ICollectionView BooksView { get; }
+    public Action? DataChanged { get; set; }
     public ICommand NewBookCommand { get; }
     public ICommand EditBookCommand { get; }
     public ICommand SaveBookCommand { get; }
@@ -238,6 +239,8 @@ public sealed class BooksViewModel : ObservableObject
         BooksView.Refresh();
     }
 
+    public void RefreshData() => RefreshBooks();
+
     private void LoadCopies()
     {
         Copies.Clear();
@@ -308,6 +311,7 @@ public sealed class BooksViewModel : ObservableObject
             : "Книгата е добавена успешно.";
         BeginAddBook();
         RefreshBooks(savedBook.Id);
+        DataChanged?.Invoke();
         ShowBookMessage(successMessage);
     }
 
@@ -370,6 +374,7 @@ public sealed class BooksViewModel : ObservableObject
         BeginAddCopy();
         RefreshBooks(selectedBookId);
         SelectedCopy = Copies.FirstOrDefault(copyItem => copyItem.Id == savedCopy.Id);
+        DataChanged?.Invoke();
         ShowCopyMessage(successMessage);
     }
 

@@ -65,6 +65,16 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="LoanMessageStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,5,0,5" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Loans.IsMessageError}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
             <Setter Property="FontSize" Value="18" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -148,7 +158,7 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBlock Grid.Row="5"
-                                   Text="Данните се съхраняват в паметта до затваряне на приложението."
+                                   Text="Данните се съхраняват локално в SQLite база."
                                    Foreground="{StaticResource MutedBrush}"
                                    TextWrapping="Wrap" />
                     </Grid>
@@ -281,10 +291,85 @@
                 </Grid>
             </TabItem>
 
-            <TabItem Header="Заемания" IsEnabled="False">
-                <TextBlock Text="Модулът „Заемания“ ще бъде реализиран в следващ спринт."
-                           Margin="24"
-                           FontSize="16" />
+            <TabItem Header="Заемания">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Background="{StaticResource SurfaceBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="16">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="1.5*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                <TextBlock Text="Читател" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Loans.Readers}"
+                                          DisplayMemberPath="Label"
+                                          SelectedItem="{Binding Loans.SelectedReader}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                                <TextBlock Text="Екземпляр (включително неналични)" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Loans.Copies}"
+                                          DisplayMemberPath="Label"
+                                          SelectedItem="{Binding Loans.SelectedCopy}" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2"
+                                       Text="{Binding Loans.DueDatePreview}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,12,0"
+                                       FontWeight="SemiBold" />
+                            <Button Grid.Column="3"
+                                    Content="Заеми"
+                                    Command="{Binding Loans.BorrowCommand}"
+                                    VerticalAlignment="Center" />
+                            <TextBlock Grid.ColumnSpan="4"
+                                       Text="{Binding Loans.Message}"
+                                       Style="{StaticResource LoanMessageStyle}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,48,0,0" />
+                        </Grid>
+                    </Border>
+
+                    <DockPanel Grid.Row="1" Margin="0,16,0,0" LastChildFill="False">
+                        <TextBlock Text="История на заеманията"
+                                   Style="{StaticResource SectionHeaderStyle}" />
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <TextBlock Text="Показване:" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <ComboBox Width="130"
+                                      ItemsSource="{Binding Loans.Filters}"
+                                      SelectedItem="{Binding Loans.SelectedFilter}" />
+                            <Button Content="Върни книга"
+                                    Command="{Binding Loans.ReturnCommand}"
+                                    Margin="8,0,0,8" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <DataGrid Grid.Row="2"
+                              ItemsSource="{Binding Loans.Loans}"
+                              SelectedItem="{Binding Loans.SelectedLoan, Mode=TwoWay}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Заглавие" Binding="{Binding BookTitle}" Width="1.5*" />
+                            <DataGridTextColumn Header="Инвентарен №" Binding="{Binding InventoryNumber}" Width="105" />
+                            <DataGridTextColumn Header="Читател" Binding="{Binding ReaderName}" Width="1.2*" />
+                            <DataGridTextColumn Header="№ карта" Binding="{Binding ReaderNumber}" Width="85" />
+                            <DataGridTextColumn Header="Заемане" Binding="{Binding LoanDate}" Width="85" />
+                            <DataGridTextColumn Header="Краен срок" Binding="{Binding DueDate}" Width="85" />
+                            <DataGridTextColumn Header="Връщане" Binding="{Binding ReturnDate}" Width="85" />
+                            <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
             </TabItem>
         </TabControl>
     </DockPanel>
