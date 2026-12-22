@@ -17,9 +17,9 @@
 
 - [x] Анализ, изисквания, потребителски истории и случаи на употреба
 - [x] Проектиране на UI прототип (`docs/prototype.html`)
-- [x] Технически C#/.NET скелет и архитектурни диаграми
-- [ ] Реализация на бизнес логиката и постоянно съхранение
-- [ ] Тестване
+- [x] WPF модули за книги, екземпляри и читатели с валидация
+- [x] Автоматизирани тестове за CRUD и уникалност
+- [ ] Постоянно съхранение и модул „Заемания“
 - [ ] Документация за крайния потребител
 - [ ] Представяне
 
@@ -28,27 +28,34 @@
 ```text
 docs/                 Анализ, изисквания, диаграми, решения и HTML прототип
 project-management/   Backlog, итерации и екипни отговорности
+SchoolLibrary.sln     Решение с WPF приложението и тестовия проект
 src/
-  Domain/             Домейн модели и типове
-  Application/        LibraryService и приложни операции
-  Storage/            Репозиторен интерфейс и in-memory скелет
-  UI/                 Временен Console UI
-  Program.cs          Composition root и входна точка
-tests/                Планове, случаи и резултати от тестове
+  Domain/             Модели и статуси
+  Application/        LibraryService и OperationResult
+  Storage/            ILibraryRepository и in-memory реализация
+  App.xaml            WPF стартиране
+  UI/                 WPF изгледи и MVVM ViewModels
+tests/
+  SchoolLibrary.Tests/ xUnit тестове за услугата и хранилището
+  test_plan.md        Обхват и тестова стратегия
+  test_cases.md       Проверени тестови случаи
 user-docs/            Ръководство за потребителя
 presentation/         Материали за защита
 ```
 
-Архитектурата разделя UI, Service/Application, Domain Models и Storage/Persistence. `LibraryService` зависи от `ILibraryRepository`, а UI използва услугата. Подробните отговорности и Mermaid диаграми са в [docs/05_architecture_and_data.md](docs/05_architecture_and_data.md). Текущата конзола само потвърждава стартирането; функционалността от HTML прототипа и бизнес логиката предстоят.
+Архитектурата използва WPF/MVVM с разделени UI, Application, Domain и Storage слоеве. `LibraryService` валидира операциите и връща `OperationResult<T>`; `ILibraryRepository` позволява тестове без UI. Текущото in-memory хранилище губи данните при затваряне на приложението. За диаграмите и решенията вижте [docs/05_architecture_and_data.md](docs/05_architecture_and_data.md) и [docs/07_decisions_and_changes.md](docs/07_decisions_and_changes.md).
 
-## Стартиране на скелета
+## Стартиране и тестове
 
-Необходими са .NET 9 SDK или съвместима по-нова версия.
+Необходими са Windows 10/11 и .NET 9 SDK.
 
 ```powershell
-dotnet build src/SchoolLibrary.csproj
-dotnet run --project src/SchoolLibrary.csproj
+dotnet build SchoolLibrary.sln
+dotnet test SchoolLibrary.sln
+dotnet run --project src\SchoolLibrary.csproj
 ```
+
+След стартиране добавете заглавие от таба „Книги“, изберете го и добавете екземпляр; в таба „Читатели“ добавете читател с номер на карта. При дублиран инвентарен/читателски номер формата остава отворена и показва съобщение на български.
 
 ## Работа с Git
 

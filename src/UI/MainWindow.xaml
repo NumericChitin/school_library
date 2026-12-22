@@ -1,0 +1,291 @@
+<Window x:Class="SchoolLibrary.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Училищна библиотека"
+        Width="1380"
+        Height="900"
+        MinWidth="1100"
+        MinHeight="720"
+        Background="{StaticResource BackgroundBrush}"
+        Foreground="{StaticResource TextBrush}">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,8" />
+            <Setter Property="Margin" Value="4" />
+            <Setter Property="Background" Value="{StaticResource PrimaryBrush}" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="Margin" Value="0,3,0,9" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Padding" Value="6,5" />
+            <Setter Property="Margin" Value="0,3,0,9" />
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="SelectionMode" Value="Single" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="RowHeaderWidth" Value="0" />
+            <Setter Property="Margin" Value="0,8,0,8" />
+        </Style>
+        <Style x:Key="BookMessageStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,5,0,5" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Books.IsBookMessageError}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CopyMessageStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,5,0,5" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Books.IsCopyMessageError}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ReaderMessageStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,5,0,5" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Readers.IsReaderMessageError}" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource ErrorBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SectionHeaderStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+        </Style>
+        <Style x:Key="FieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,3,0,0" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource PrimaryBrush}" Padding="22,16">
+            <TextBlock Text="Училищна библиотека"
+                       Foreground="White"
+                       FontSize="22"
+                       FontWeight="SemiBold" />
+        </Border>
+
+        <TabControl Margin="16">
+            <TabItem Header="Книги">
+                <Grid Margin="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.25*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="2*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="1.2*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" LastChildFill="False">
+                            <TextBlock Text="Каталог с книги" Style="{StaticResource SectionHeaderStyle}" />
+                            <Button Content="+ Добави книга"
+                                    Command="{Binding Books.NewBookCommand}"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,0,8" />
+                        </DockPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Text="Търсене по заглавие, автор, жанр или инвентарен №"
+                                       Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Books.BookSearch, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <DataGrid Grid.Row="2"
+                                  ItemsSource="{Binding Books.BooksView}"
+                                  SelectedItem="{Binding Books.SelectedBook, Mode=TwoWay}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Заглавие" Binding="{Binding Title}" Width="2*" />
+                                <DataGridTextColumn Header="Автор" Binding="{Binding Author}" Width="1.5*" />
+                                <DataGridTextColumn Header="Категория" Binding="{Binding Genre}" Width="*" />
+                                <DataGridTextColumn Header="Година" Binding="{Binding PublicationYear}" Width="70" />
+                                <DataGridTextColumn Header="Екз." Binding="{Binding CopyCount}" Width="55" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <DockPanel Grid.Row="3" Margin="0,10,0,0" LastChildFill="False">
+                            <TextBlock Text="{Binding Books.SelectedBook.Title, TargetNullValue='Екземпляри'}"
+                                       Style="{StaticResource SectionHeaderStyle}" />
+                            <Button Content="Редактирай екземпляр"
+                                    Command="{Binding Books.EditCopyCommand}"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,0,8" />
+                            <Button Content="+ Екземпляр"
+                                    Command="{Binding Books.NewCopyCommand}"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,0,8" />
+                        </DockPanel>
+                        <DataGrid Grid.Row="4"
+                                  ItemsSource="{Binding Books.Copies}"
+                                  SelectedItem="{Binding Books.SelectedCopy, Mode=TwoWay}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Инвентарен №" Binding="{Binding InventoryNumber}" Width="*" />
+                                <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="*" />
+                                <DataGridTextColumn Header="Бележки" Binding="{Binding Notes}" Width="2*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Grid.Row="5"
+                                   Text="Данните се съхраняват в паметта до затваряне на приложението."
+                                   Foreground="{StaticResource MutedBrush}"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Books.BookFormTitle}" Style="{StaticResource SectionHeaderStyle}" />
+                                    <TextBlock Text="Заглавие" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.BookTitle, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="Автор" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.BookAuthor, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="Категория / жанр" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.BookGenre, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="Година на издаване" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.BookYear, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="{Binding Books.BookMessage}" Style="{StaticResource BookMessageStyle}" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="{Binding Books.BookSaveLabel}" Command="{Binding Books.SaveBookCommand}" />
+                                        <Button Content="Изчисти" Command="{Binding Books.CancelBookCommand}" Background="#64748B" />
+                                        <Button Content="Редактирай избраната"
+                                                Command="{Binding Books.EditBookCommand}"
+                                                Background="#334155" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1" CornerRadius="8" Padding="16">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Books.CopyFormTitle}" Style="{StaticResource SectionHeaderStyle}" />
+                                    <TextBlock Text="Инвентарен номер" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.InventoryNumber, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="Статус" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox ItemsSource="{Binding Books.CopyStatuses}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{Binding Books.SelectedCopyStatus}" />
+                                    <TextBlock Text="Бележки / състояние" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Text="{Binding Books.CopyNotes, UpdateSourceTrigger=PropertyChanged}"
+                                             AcceptsReturn="True" MinHeight="60" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Books.CopyMessage}" Style="{StaticResource CopyMessageStyle}" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="{Binding Books.CopySaveLabel}" Command="{Binding Books.SaveCopyCommand}" />
+                                        <Button Content="Изчисти" Command="{Binding Books.CancelCopyCommand}" Background="#64748B" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Читатели">
+                <Grid Margin="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" LastChildFill="False">
+                            <TextBlock Text="Регистър на читателите" Style="{StaticResource SectionHeaderStyle}" />
+                            <Button Content="+ Нов читател"
+                                    Command="{Binding Readers.NewReaderCommand}"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,0,8" />
+                        </DockPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Text="Търсене по име, клас или номер на читателска карта"
+                                       Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Text="{Binding Readers.ReaderSearch, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <DataGrid Grid.Row="2"
+                                  ItemsSource="{Binding Readers.ReadersView}"
+                                  SelectedItem="{Binding Readers.SelectedReader, Mode=TwoWay}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="№ карта" Binding="{Binding ReaderNumber}" Width="100" />
+                                <DataGridTextColumn Header="Име" Binding="{Binding FullName}" Width="2*" />
+                                <DataGridTextColumn Header="Роля" Binding="{Binding TypeLabel}" Width="*" />
+                                <DataGridTextColumn Header="Клас" Binding="{Binding ClassName}" Width="70" />
+                                <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="*" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </Grid>
+
+                    <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
+                        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Readers.ReaderFormTitle}" Style="{StaticResource SectionHeaderStyle}" />
+                                <TextBlock Text="Номер на читателска карта" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Readers.ReaderNumber, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Три имена" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Readers.FullName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Роля" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Readers.ReaderTypes}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Value"
+                                          SelectedValue="{Binding Readers.SelectedReaderType}" />
+                                <TextBlock Text="Клас (за ученик)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Readers.ClassName, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Номер в класа (по избор)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Readers.ClassNumber, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Телефон или имейл (по избор)" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Text="{Binding Readers.Contact, UpdateSourceTrigger=PropertyChanged}" />
+                                <TextBlock Text="Статус" Style="{StaticResource FieldLabelStyle}" />
+                                <ComboBox ItemsSource="{Binding Readers.ReaderStatuses}"
+                                          DisplayMemberPath="Label"
+                                          SelectedValuePath="Value"
+                                          SelectedValue="{Binding Readers.SelectedReaderStatus}" />
+                                <TextBlock Text="{Binding Readers.ReaderMessage}" Style="{StaticResource ReaderMessageStyle}" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="{Binding Readers.ReaderSaveLabel}" Command="{Binding Readers.SaveReaderCommand}" />
+                                    <Button Content="Изчисти" Command="{Binding Readers.CancelReaderCommand}" Background="#64748B" />
+                                    <Button Content="Редактирай избрания"
+                                            Command="{Binding Readers.EditReaderCommand}"
+                                            Background="#334155" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <TabItem Header="Заемания" IsEnabled="False">
+                <TextBlock Text="Модулът „Заемания“ ще бъде реализиран в следващ спринт."
+                           Margin="24"
+                           FontSize="16" />
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

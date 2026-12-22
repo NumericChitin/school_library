@@ -9,7 +9,12 @@ public sealed class Book
     public string Genre { get; }
     public int PublicationYear { get; }
 
-    public Book(Guid id, string title, string author, string genre, int publicationYear)
+    public Book(
+        Guid id,
+        string title,
+        string author,
+        string genre,
+        int publicationYear)
     {
         Id = id;
         Title = title;

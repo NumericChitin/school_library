@@ -9,12 +9,19 @@ public sealed class BookCopy
     public Guid BookId { get; }
     public string InventoryNumber { get; }
     public BookCopyStatus Status { get; }
+    public string? Notes { get; }
 
-    public BookCopy(Guid id, Guid bookId, string inventoryNumber, BookCopyStatus status)
+    public BookCopy(
+        Guid id,
+        Guid bookId,
+        string inventoryNumber,
+        BookCopyStatus status,
+        string? notes = null)
     {
         Id = id;
         BookId = bookId;
         InventoryNumber = inventoryNumber;
         Status = status;
+        Notes = notes;
     }
 }
