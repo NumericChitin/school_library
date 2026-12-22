@@ -353,7 +353,7 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
                             <TextBlock VerticalAlignment="Center" Margin="0,0,12,8">
                                 <Run Text="Активни просрочени: " />
-                                <Run Text="{Binding Loans.OverdueCount}" />
+                                <Run Text="{Binding Loans.OverdueCount, Mode=OneWay}" />
                             </TextBlock>
                             <TextBlock Text="Показване:" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <ComboBox Width="130"

@@ -1,7 +1,12 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
+using SchoolLibrary;
 using SchoolLibrary.Application;
 using SchoolLibrary.Domain.Enums;
 using SchoolLibrary.Domain.Models;
 using SchoolLibrary.Storage;
+using SchoolLibrary.UI;
+using SchoolLibrary.UI.ViewModels;
 
 namespace SchoolLibrary.Tests;
 
@@ -140,6 +145,36 @@ public sealed class LibraryServiceTests
         Assert.Empty(database.Service.SearchBooks(null));
         Assert.Throws<ArgumentNullException>(() => new LibraryService(null!));
         Assert.Throws<ArgumentException>(() => new SqliteLibraryRepository("\0"));
+    }
+
+    [Fact]
+    public void StartupInitializesDatabaseAndInitialWpfListsOnFirstAndSecondLaunch()
+    {
+        var dataDirectory = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            $"school-library-startup-{Guid.NewGuid():N}");
+
+        try
+        {
+            RunOnSta(() =>
+            {
+                var application = new App();
+                application.InitializeComponent();
+
+                var firstService = LibraryStartup.Initialize(dataDirectory);
+                _ = CreateAndVerifyInitialWindow(firstService);
+
+                var secondService = LibraryStartup.Initialize(dataDirectory);
+                _ = CreateAndVerifyInitialWindow(secondService);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(dataDirectory))
+            {
+                Directory.Delete(dataDirectory, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -662,6 +697,69 @@ public sealed class LibraryServiceTests
     }
 
     private static TestDatabase CreateDatabase() => new();
+
+    private static MainWindow CreateAndVerifyInitialWindow(LibraryService service)
+    {
+        var viewModel = new MainViewModel(service);
+        var bindingTrace = PresentationTraceSources.DataBindingSource;
+        var previousLevel = bindingTrace.Switch.Level;
+        var bindingOutput = new StringWriter();
+        using var listener = new TextWriterTraceListener(bindingOutput);
+        bindingTrace.Switch.Level = SourceLevels.Error;
+        bindingTrace.Listeners.Add(listener);
+
+        try
+        {
+            var window = new MainWindow(viewModel);
+
+            Assert.Same(viewModel, window.DataContext);
+            Assert.Equal(6, viewModel.Books.Books.Count);
+            Assert.Equal(2, viewModel.Books.Copies.Count);
+            Assert.Equal(5, viewModel.Readers.Readers.Count);
+            Assert.Equal(12, viewModel.Loans.Copies.Count);
+            Assert.Equal(3, viewModel.Loans.Loans.Count);
+            Assert.True(viewModel.Loans.OverdueCount > 0);
+
+            window.Show();
+            window.UpdateLayout();
+            window.Close();
+            listener.Flush();
+            Assert.DoesNotContain(
+                "error",
+                bindingOutput.ToString(),
+                StringComparison.OrdinalIgnoreCase);
+            return window;
+        }
+        finally
+        {
+            bindingTrace.Listeners.Remove(listener);
+            bindingTrace.Switch.Level = previousLevel;
+        }
+    }
+
+    private static void RunOnSta(Action action)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+    }
 
     private static (Book Book, BookCopy Copy, Reader Reader) AddBorrowableRecords(
         LibraryService service,

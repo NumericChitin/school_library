@@ -18,30 +18,23 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        base.OnStartup(e);
+        var dataDirectory = Path.Combine(Path.GetTempPath(), "SchoolLibrary");
 
         try
         {
-            var dataDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "SchoolLibrary");
-            var repository = new SqliteLibraryRepository(
-                Path.Combine(dataDirectory, "school_library.db"));
-            repository.Initialize();
-
-            var service = new LibraryService(repository);
-            new DatabaseSeeder(repository).SeedIfEmpty();
-
+            base.OnStartup(e);
+            dataDirectory = LibraryStartup.GetDataDirectory();
+            var service = LibraryStartup.Initialize(dataDirectory);
             var mainWindow = new MainWindow(new MainViewModel(service));
             MainWindow = mainWindow;
             mainWindow.Show();
         }
-        catch (Exception exception) when (
-            exception is SqliteException or IOException or UnauthorizedAccessException or
-                InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (Exception exception)
         {
+            var logStatus = RecordException(dataDirectory, exception);
             MessageBox.Show(
-                $"Приложението не можа да отвори или подготви базата данни.\n\n{exception.Message}",
+                $"Приложението не можа да отвори или подготви базата данни.\n\n" +
+                $"{GetExceptionSummary(exception)}\n\n{logStatus}",
                 "Грешка при стартиране",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -54,6 +47,7 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledExceptionEventArgs e)
     {
         e.Handled = true;
+        var logStatus = RecordException(GetLogDirectory(), e.Exception);
         var message = e.Exception switch
         {
             SqliteException { SqliteErrorCode: 5 or 6 } =>
@@ -71,9 +65,51 @@ public partial class App : System.Windows.Application
         };
 
         MessageBox.Show(
-            $"{message}\n\nПодробности: {e.Exception.Message}",
+            $"{message}\n\n{GetExceptionSummary(e.Exception)}\n\n{logStatus}",
             "Възникна грешка",
             MessageBoxButton.OK,
             MessageBoxImage.Error);
+    }
+
+    private static string RecordException(string dataDirectory, Exception exception)
+    {
+        try
+        {
+            Directory.CreateDirectory(dataDirectory);
+            var logPath = Path.Combine(dataDirectory, "startup-error.log");
+            File.AppendAllText(
+                logPath,
+                $"[{DateTimeOffset.Now:O}]{Environment.NewLine}{exception}{Environment.NewLine}{Environment.NewLine}");
+            return $"Технически журнал: {logPath}";
+        }
+        catch (Exception logException) when (
+            logException is IOException or UnauthorizedAccessException or
+                ArgumentException or NotSupportedException)
+        {
+            return $"Журналът не можа да бъде записан: {logException.Message}";
+        }
+    }
+
+    private static string GetExceptionSummary(Exception exception)
+    {
+        var messages = new List<string>();
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            messages.Add($"{current.GetType().FullName}: {current.Message}");
+        }
+
+        return string.Join(Environment.NewLine, messages);
+    }
+
+    private static string GetLogDirectory()
+    {
+        try
+        {
+            return LibraryStartup.GetDataDirectory();
+        }
+        catch (InvalidOperationException)
+        {
+            return Path.Combine(Path.GetTempPath(), "SchoolLibrary");
+        }
     }
 }
