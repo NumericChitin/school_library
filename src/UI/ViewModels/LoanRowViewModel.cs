@@ -9,14 +9,15 @@ public sealed record LoanRowViewModel(
     string InventoryNumber,
     string ReaderName,
     string ReaderNumber,
-    DateOnly Today)
+    int DaysOverdue)
 {
     public Guid Id => Loan.Id;
     public string LoanDate => Loan.LoanDate.ToString("dd.MM.yyyy");
     public string DueDate => Loan.DueDate.ToString("dd.MM.yyyy");
     public string ReturnDate => Loan.ReturnDate?.ToString("dd.MM.yyyy") ?? "—";
     public bool IsActive => Loan.Status == LoanStatus.Active;
-    public string StatusLabel => IsActive && Loan.DueDate < Today
-        ? $"Просрочено ({Today.DayNumber - Loan.DueDate.DayNumber} дни)"
+    public bool IsOverdue => DaysOverdue > 0;
+    public string StatusLabel => IsOverdue
+        ? $"Просрочено ({DaysOverdue} дни)"
         : IsActive ? "Активно" : "Върнато";
 }

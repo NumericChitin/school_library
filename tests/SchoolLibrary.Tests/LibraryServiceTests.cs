@@ -48,6 +48,101 @@ public sealed class LibraryServiceTests
     }
 
     [Fact]
+    public void SearchBooksTrimsAndMatchesTitleAuthorAndInventoryNumberWithoutCaseSensitivity()
+    {
+        using var database = CreateDatabase();
+        var firstBook = new Book(Guid.NewGuid(), "Под игото", "Иван Вазов", "Роман", 1894);
+        var secondBook = new Book(
+            Guid.NewGuid(),
+            "Бай Ганьо",
+            "Алеко Константинов",
+            "Сатира",
+            1895);
+        Assert.True(database.Service.AddBook(firstBook).IsSuccess);
+        Assert.True(database.Service.AddBook(secondBook).IsSuccess);
+        Assert.True(database.Service.AddBookCopy(CreateCopy(firstBook.Id, "BG-001")).IsSuccess);
+
+        Assert.Equal(firstBook.Id, Assert.Single(database.Service.SearchBooks(" поД ")).Id);
+        Assert.Equal(secondBook.Id, Assert.Single(database.Service.SearchBooks(" КОНСТАНТИНОВ ")).Id);
+        Assert.Equal(firstBook.Id, Assert.Single(database.Service.SearchBooks(" bg-001 ")).Id);
+        Assert.Equal(2, database.Service.SearchBooks(null).Count);
+        Assert.Equal(2, database.Service.SearchBooks("   ").Count);
+        Assert.Empty(database.Service.SearchBooks("няма такова заглавие"));
+    }
+
+    [Fact]
+    public void BookAvailabilityCountsCopiesAndUpdatesAfterLoanAndReturn()
+    {
+        using var database = CreateDatabase();
+        var emptyBook = CreateBook("Без екземпляри");
+        var book = CreateBook("Екземпляри");
+        Assert.True(database.Service.AddBook(emptyBook).IsSuccess);
+        Assert.True(database.Service.AddBook(book).IsSuccess);
+
+        var firstCopy = CreateCopy(book.Id, "AV-001");
+        var secondCopy = CreateCopy(book.Id, "AV-002");
+        var damagedCopy = CreateCopy(book.Id, "AV-003", BookCopyStatus.Damaged);
+        Assert.True(database.Service.AddBookCopy(firstCopy).IsSuccess);
+        Assert.True(database.Service.AddBookCopy(secondCopy).IsSuccess);
+        Assert.True(database.Service.AddBookCopy(damagedCopy).IsSuccess);
+        var firstReader = CreateReader("AV-R1");
+        var secondReader = CreateReader("AV-R2");
+        Assert.True(database.Service.AddReader(firstReader).IsSuccess);
+        Assert.True(database.Service.AddReader(secondReader).IsSuccess);
+
+        Assert.Equal(new BookAvailability(0, 0), database.Service.GetBookAvailability(emptyBook.Id));
+        Assert.Equal("Няма екземпляри", database.Service.GetBookAvailability(emptyBook.Id).DisplayText);
+        Assert.Equal(new BookAvailability(3, 2), database.Service.GetBookAvailability(book.Id));
+
+        var firstLoan = database.Service.BorrowCopy(
+            firstReader.Id,
+            firstCopy.Id,
+            new DateOnly(2026, 12, 22));
+        var secondLoan = database.Service.BorrowCopy(
+            secondReader.Id,
+            secondCopy.Id,
+            new DateOnly(2026, 12, 22));
+        Assert.True(firstLoan.IsSuccess);
+        Assert.True(secondLoan.IsSuccess);
+        Assert.Equal(new BookAvailability(3, 0), database.Service.GetBookAvailability(book.Id));
+        Assert.Equal("Няма налични", database.Service.GetBookAvailability(book.Id).DisplayText);
+
+        Assert.True(database.Service.ReturnLoan(
+            firstLoan.Value!.Id,
+            new DateOnly(2026, 12, 22)).IsSuccess);
+        Assert.Equal(new BookAvailability(3, 1), database.Service.GetBookAvailability(book.Id));
+        Assert.Equal("1 / 3 налични", database.Service.GetBookAvailability(book.Id).DisplayText);
+    }
+
+    [Fact]
+    public void NullInputsAndInvalidDatabasePathsAreHandledExplicitly()
+    {
+        using var database = CreateDatabase();
+
+        Assert.Equal(
+            "Данните за книгата са задължителни.",
+            database.Service.AddBook(null).ErrorMessage);
+        Assert.Equal(
+            "Данните за книгата са задължителни.",
+            database.Service.UpdateBook(null).ErrorMessage);
+        Assert.Equal(
+            "Данните за екземпляра са задължителни.",
+            database.Service.AddBookCopy(null).ErrorMessage);
+        Assert.Equal(
+            "Данните за екземпляра са задължителни.",
+            database.Service.UpdateBookCopy(null).ErrorMessage);
+        Assert.Equal(
+            "Данните за читателя са задължителни.",
+            database.Service.AddReader(null).ErrorMessage);
+        Assert.Equal(
+            "Данните за читателя са задължителни.",
+            database.Service.UpdateReader(null).ErrorMessage);
+        Assert.Empty(database.Service.SearchBooks(null));
+        Assert.Throws<ArgumentNullException>(() => new LibraryService(null!));
+        Assert.Throws<ArgumentException>(() => new SqliteLibraryRepository("\0"));
+    }
+
+    [Fact]
     public void AddGetAndUpdateBookCopyAllowsKeepingItsInventoryNumber()
     {
         using var database = CreateDatabase();
@@ -236,6 +331,8 @@ public sealed class LibraryServiceTests
         Assert.Equal(BookCopyStatus.OnLoan, restartedService.GetBookCopyById(copy.Id)!.Status);
         Assert.Equal(result.Value.Id, restartedService.GetAllLoans().Single().Id);
         Assert.Equal(book.Id, restartedService.GetBookCopyById(copy.Id)!.BookId);
+        Assert.Equal(reader.Id, restartedService.GetAllLoans().Single().ReaderId);
+        Assert.Equal(reader.ReaderNumber, restartedService.GetReaderById(reader.Id)!.ReaderNumber);
         var manualStatusChange = restartedService.UpdateBookCopy(
             new BookCopy(copy.Id, book.Id, copy.InventoryNumber, BookCopyStatus.Available));
         Assert.False(manualStatusChange.IsSuccess);
@@ -389,7 +486,7 @@ public sealed class LibraryServiceTests
         var borrowed = database.Service.BorrowCopy(reader.Id, copy.Id, new DateOnly(2026, 12, 1));
         Assert.True(borrowed.IsSuccess);
 
-        var returnDate = new DateOnly(2026, 12, 10);
+        var returnDate = new DateOnly(2026, 12, 16);
         var returned = database.Service.ReturnLoan(borrowed.Value!.Id, returnDate);
 
         Assert.True(returned.IsSuccess);
@@ -398,6 +495,123 @@ public sealed class LibraryServiceTests
         Assert.Equal(BookCopyStatus.Available, database.Service.GetBookCopyById(copy.Id)!.Status);
         Assert.Empty(database.Service.GetOverdueLoans(new DateOnly(2026, 12, 22)));
         Assert.True(database.Service.BorrowCopy(reader.Id, copy.Id, returnDate).IsSuccess);
+    }
+
+    [Fact]
+    public void OverdueDaysRespectTodayBoundariesAndExcludeReturnedLoans()
+    {
+        using var database = CreateDatabase();
+        var today = new DateOnly(2026, 12, 22);
+        var service = new LibraryService(
+            database.Repository,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero)));
+
+        var tomorrowRecords = AddBorrowableRecords(service, "R-TOMORROW");
+        var tomorrowLoan = service.BorrowCopy(
+            tomorrowRecords.Reader.Id,
+            tomorrowRecords.Copy.Id,
+            today.AddDays(-13)).Value!;
+        var todayRecords = AddBorrowableRecords(service, "R-TODAY");
+        var todayLoan = service.BorrowCopy(
+            todayRecords.Reader.Id,
+            todayRecords.Copy.Id,
+            today.AddDays(-14)).Value!;
+        var yesterdayRecords = AddBorrowableRecords(service, "R-YESTERDAY");
+        var yesterdayLoan = service.BorrowCopy(
+            yesterdayRecords.Reader.Id,
+            yesterdayRecords.Copy.Id,
+            today.AddDays(-15)).Value!;
+
+        Assert.Equal(0, service.GetDaysOverdue(tomorrowLoan));
+        Assert.Equal(0, service.GetDaysOverdue(todayLoan));
+        Assert.Equal(1, service.GetDaysOverdue(yesterdayLoan));
+        var overdueRow = new SchoolLibrary.UI.ViewModels.LoanRowViewModel(
+            yesterdayLoan,
+            "Книга",
+            "INV-001",
+            "Мария Иванова",
+            "R-001",
+            service.GetDaysOverdue(yesterdayLoan));
+        Assert.True(overdueRow.IsOverdue);
+        Assert.Equal(1, overdueRow.DaysOverdue);
+        Assert.Contains("Просрочено", overdueRow.StatusLabel);
+        Assert.Single(service.GetOverdueLoans());
+        Assert.Equal(yesterdayLoan.Id, service.GetOverdueLoans().Single().Id);
+
+        var returned = service.ReturnLoan(yesterdayLoan.Id);
+
+        Assert.True(returned.IsSuccess);
+        Assert.Equal(0, service.GetDaysOverdue(returned.Value!));
+        Assert.DoesNotContain(returned.Value, service.GetOverdueLoans());
+    }
+
+    [Fact]
+    public void ReturningOverdueLoanRestoresBorrowingEligibility()
+    {
+        using var database = CreateDatabase();
+        var today = new DateOnly(2026, 12, 22);
+        var service = new LibraryService(
+            database.Repository,
+            new FixedTimeProvider(new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero)));
+        var reader = CreateReader();
+        var overdueBook = CreateBook("Просрочена");
+        var availableBook = CreateBook("Свободна");
+        var overdueCopy = CreateCopy(overdueBook.Id, "OD-001");
+        var availableCopy = CreateCopy(availableBook.Id, "OD-002");
+        Assert.True(service.AddReader(reader).IsSuccess);
+        Assert.True(service.AddBook(overdueBook).IsSuccess);
+        Assert.True(service.AddBook(availableBook).IsSuccess);
+        Assert.True(service.AddBookCopy(overdueCopy).IsSuccess);
+        Assert.True(service.AddBookCopy(availableCopy).IsSuccess);
+        var overdueLoan = service.BorrowCopy(
+            reader.Id,
+            overdueCopy.Id,
+            today.AddDays(-15)).Value!;
+
+        var blocked = service.BorrowCopy(reader.Id, availableCopy.Id);
+        Assert.False(blocked.IsSuccess);
+        Assert.Contains("просрочено", blocked.ErrorMessage);
+
+        var returned = service.ReturnLoan(overdueLoan.Id);
+
+        Assert.True(returned.IsSuccess);
+        Assert.Equal(today, returned.Value!.ReturnDate);
+        Assert.Empty(service.GetOverdueLoans());
+        Assert.True(service.BorrowCopy(reader.Id, availableCopy.Id).IsSuccess);
+    }
+
+    [Fact]
+    public void PersistenceRoundTripRestoresBookCopyReaderAndLoanAcrossRepositoryInstances()
+    {
+        using var database = CreateDatabase();
+        var (book, copy, reader) = AddBorrowableRecords(database.Service);
+        var loanDate = new DateOnly(2026, 12, 1);
+        var loan = database.Service.BorrowCopy(reader.Id, copy.Id, loanDate).Value!;
+
+        var reopenedService = new LibraryService(new SqliteLibraryRepository(database.Path));
+        var persistedBook = reopenedService.GetBookById(book.Id);
+        var persistedCopy = reopenedService.GetBookCopyById(copy.Id);
+        var persistedReader = reopenedService.GetReaderById(reader.Id);
+        var persistedLoan = reopenedService.GetLoanById(loan.Id);
+
+        Assert.NotNull(persistedBook);
+        Assert.Equal(book.Title, persistedBook.Title);
+        Assert.NotNull(persistedCopy);
+        Assert.Equal(book.Id, persistedCopy.BookId);
+        Assert.Equal(BookCopyStatus.OnLoan, persistedCopy.Status);
+        Assert.NotNull(persistedReader);
+        Assert.Equal(reader.ReaderNumber, persistedReader.ReaderNumber);
+        Assert.NotNull(persistedLoan);
+        Assert.Equal(reader.Id, persistedLoan.ReaderId);
+        Assert.Equal(copy.Id, persistedLoan.BookCopyId);
+        Assert.Equal(LoanStatus.Active, persistedLoan.Status);
+        Assert.Equal(loanDate.AddDays(14), persistedLoan.DueDate);
+
+        Assert.True(reopenedService.ReturnLoan(loan.Id, loanDate.AddDays(15)).IsSuccess);
+        var returnedService = new LibraryService(new SqliteLibraryRepository(database.Path));
+        Assert.Equal(LoanStatus.Returned, returnedService.GetLoanById(loan.Id)!.Status);
+        Assert.Equal(loanDate.AddDays(15), returnedService.GetLoanById(loan.Id)!.ReturnDate);
+        Assert.Equal(BookCopyStatus.Available, returnedService.GetBookCopyById(copy.Id)!.Status);
     }
 
     [Fact]
@@ -450,11 +664,12 @@ public sealed class LibraryServiceTests
     private static TestDatabase CreateDatabase() => new();
 
     private static (Book Book, BookCopy Copy, Reader Reader) AddBorrowableRecords(
-        LibraryService service)
+        LibraryService service,
+        string readerNumber = "R-001")
     {
         var book = CreateBook();
-        var copy = CreateCopy(book.Id, "INV-001");
-        var reader = CreateReader();
+        var copy = CreateCopy(book.Id, $"INV-{readerNumber}");
+        var reader = CreateReader(readerNumber);
         Assert.True(service.AddBook(book).IsSuccess);
         Assert.True(service.AddBookCopy(copy).IsSuccess);
         Assert.True(service.AddReader(reader).IsSuccess);
@@ -482,6 +697,12 @@ public sealed class LibraryServiceTests
             1,
             "maria@example.test",
             status);
+
+    private sealed class FixedTimeProvider(DateTimeOffset localNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => localNow;
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
 
     private sealed class TestDatabase : IDisposable
     {

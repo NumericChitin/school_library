@@ -123,7 +123,13 @@
                         <StackPanel Grid.Row="1">
                             <TextBlock Text="Търсене по заглавие, автор, жанр или инвентарен №"
                                        Style="{StaticResource FieldLabelStyle}" />
-                            <TextBox Text="{Binding Books.BookSearch, UpdateSourceTrigger=PropertyChanged}" />
+                            <DockPanel LastChildFill="True">
+                                <Button Content="Изчисти"
+                                        Command="{Binding Books.ClearSearchCommand}"
+                                        DockPanel.Dock="Right"
+                                        Margin="8,0,0,0" />
+                                <TextBox Text="{Binding Books.BookSearch, UpdateSourceTrigger=PropertyChanged}" />
+                            </DockPanel>
                         </StackPanel>
                         <DataGrid Grid.Row="2"
                                   ItemsSource="{Binding Books.BooksView}"
@@ -133,7 +139,7 @@
                                 <DataGridTextColumn Header="Автор" Binding="{Binding Author}" Width="1.5*" />
                                 <DataGridTextColumn Header="Категория" Binding="{Binding Genre}" Width="*" />
                                 <DataGridTextColumn Header="Година" Binding="{Binding PublicationYear}" Width="70" />
-                                <DataGridTextColumn Header="Екз." Binding="{Binding CopyCount}" Width="55" />
+                                <DataGridTextColumn Header="Наличност" Binding="{Binding AvailabilityLabel}" Width="130" />
                             </DataGrid.Columns>
                         </DataGrid>
                         <DockPanel Grid.Row="3" Margin="0,10,0,0" LastChildFill="False">
@@ -345,6 +351,10 @@
                         <TextBlock Text="История на заеманията"
                                    Style="{StaticResource SectionHeaderStyle}" />
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,12,8">
+                                <Run Text="Активни просрочени: " />
+                                <Run Text="{Binding Loans.OverdueCount}" />
+                            </TextBlock>
                             <TextBlock Text="Показване:" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <ComboBox Width="130"
                                       ItemsSource="{Binding Loans.Filters}"
@@ -358,6 +368,16 @@
                     <DataGrid Grid.Row="2"
                               ItemsSource="{Binding Loans.Loans}"
                               SelectedItem="{Binding Loans.SelectedLoan, Mode=TwoWay}">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsOverdue}" Value="True">
+                                        <Setter Property="Background" Value="#FFFEE2E2" />
+                                        <Setter Property="Foreground" Value="#FF991B1B" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Заглавие" Binding="{Binding BookTitle}" Width="1.5*" />
                             <DataGridTextColumn Header="Инвентарен №" Binding="{Binding InventoryNumber}" Width="105" />
@@ -366,6 +386,7 @@
                             <DataGridTextColumn Header="Заемане" Binding="{Binding LoanDate}" Width="85" />
                             <DataGridTextColumn Header="Краен срок" Binding="{Binding DueDate}" Width="85" />
                             <DataGridTextColumn Header="Връщане" Binding="{Binding ReturnDate}" Width="85" />
+                            <DataGridTextColumn Header="Дни просрочие" Binding="{Binding DaysOverdue}" Width="95" />
                             <DataGridTextColumn Header="Статус" Binding="{Binding StatusLabel}" Width="*" />
                         </DataGrid.Columns>
                     </DataGrid>

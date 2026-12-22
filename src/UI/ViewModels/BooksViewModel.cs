@@ -39,6 +39,7 @@ public sealed class BooksViewModel : ObservableObject
         BooksView.Filter = FilterBook;
         _editBookCommand = new RelayCommand(BeginEditBook, () => SelectedBook is not null);
         _addCopyCommand = new RelayCommand(BeginAddCopy, () => SelectedBook is not null);
+        ClearSearchCommand = new RelayCommand(() => BookSearch = string.Empty);
         NewBookCommand = new RelayCommand(BeginAddBook);
         SaveBookCommand = new RelayCommand(SaveBook);
         CancelBookCommand = new RelayCommand(BeginAddBook);
@@ -55,6 +56,7 @@ public sealed class BooksViewModel : ObservableObject
     public ICollectionView BooksView { get; }
     public Action? DataChanged { get; set; }
     public ICommand NewBookCommand { get; }
+    public ICommand ClearSearchCommand { get; }
     public ICommand EditBookCommand { get; }
     public ICommand SaveBookCommand { get; }
     public ICommand CancelBookCommand { get; }
@@ -217,22 +219,21 @@ public sealed class BooksViewModel : ObservableObject
             return false;
         }
 
-        var term = BookSearch.Trim();
-        return term.Length == 0 ||
-               book.Title.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-               book.Author.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-               book.Genre.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-               _libraryService.GetCopiesByBookId(book.Id).Any(copy =>
-                   copy.InventoryNumber.Contains(term, StringComparison.OrdinalIgnoreCase));
+        return LibraryService.MatchesBookSearch(book.Book, book.Copies, BookSearch);
     }
 
     private void RefreshBooks(Guid? preferredId = null)
     {
         var selectedId = preferredId ?? SelectedBook?.Id;
+        var copiesByBook = _libraryService.GetAllCopies()
+            .GroupBy(copy => copy.BookId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<BookCopy>)group.ToList());
         Books.Clear();
         foreach (var book in _libraryService.GetAllBooks())
         {
-            Books.Add(new BookCatalogItem(book, _libraryService.GetCopiesByBookId(book.Id).Count));
+            Books.Add(new BookCatalogItem(
+                book,
+                copiesByBook.TryGetValue(book.Id, out var copies) ? copies : Array.Empty<BookCopy>()));
         }
 
         SelectedBook = Books.FirstOrDefault(book => book.Id == selectedId) ?? Books.FirstOrDefault();

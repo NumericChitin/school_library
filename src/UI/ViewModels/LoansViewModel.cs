@@ -18,6 +18,7 @@ public sealed class LoansViewModel : ObservableObject
     private string _selectedFilter = "Всички";
     private string _message = string.Empty;
     private bool _isMessageError;
+    private int _overdueCount;
 
     public LoansViewModel(LibraryService libraryService, Action afterLoanChange)
     {
@@ -33,7 +34,7 @@ public sealed class LoansViewModel : ObservableObject
     public ObservableCollection<LoanReaderOption> Readers { get; } = [];
     public ObservableCollection<LoanCopyOption> Copies { get; } = [];
     public ObservableCollection<LoanRowViewModel> Loans { get; } = [];
-    public IReadOnlyList<string> Filters { get; } = ["Всички", "Активни", "Върнати"];
+    public IReadOnlyList<string> Filters { get; } = ["Всички", "Активни", "Просрочени", "Върнати"];
     public ICommand BorrowCommand { get; }
     public ICommand ReturnCommand { get; }
 
@@ -86,7 +87,13 @@ public sealed class LoansViewModel : ObservableObject
     }
 
     public string DueDatePreview =>
-        $"Краен срок: {DateOnly.FromDateTime(DateTime.Today).AddDays(LibraryService.LoanDurationDays):dd.MM.yyyy}";
+        $"Краен срок: {_libraryService.GetCurrentDate().AddDays(LibraryService.LoanDurationDays):dd.MM.yyyy}";
+
+    public int OverdueCount
+    {
+        get => _overdueCount;
+        private set => SetProperty(ref _overdueCount, value);
+    }
 
     public string Message
     {
@@ -111,11 +118,11 @@ public sealed class LoansViewModel : ObservableObject
             Readers.Add(new LoanReaderOption(reader));
         }
 
+        var booksById = _libraryService.GetAllBooks().ToDictionary(book => book.Id);
         Copies.Clear();
         foreach (var copy in _libraryService.GetAllCopies())
         {
-            var book = _libraryService.GetBookById(copy.BookId);
-            if (book is not null)
+            if (booksById.TryGetValue(copy.BookId, out var book))
             {
                 Copies.Add(new LoanCopyOption(copy, book.Title));
             }
@@ -168,20 +175,25 @@ public sealed class LoansViewModel : ObservableObject
     private void RefreshLoans()
     {
         var selectedLoanId = SelectedLoan?.Id;
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = _libraryService.GetCurrentDate();
+        OverdueCount = _libraryService.GetOverdueLoans(today).Count;
+        var booksById = _libraryService.GetAllBooks().ToDictionary(book => book.Id);
+        var copiesById = _libraryService.GetAllCopies().ToDictionary(copy => copy.Id);
+        var readersById = _libraryService.GetAllReaders().ToDictionary(reader => reader.Id);
         var rows = new List<LoanRowViewModel>();
         foreach (var loan in _libraryService.GetAllLoans())
         {
+            var daysOverdue = _libraryService.GetDaysOverdue(loan, today);
             if ((SelectedFilter == "Активни" && loan.Status != LoanStatus.Active) ||
+                (SelectedFilter == "Просрочени" && daysOverdue == 0) ||
                 (SelectedFilter == "Върнати" && loan.Status != LoanStatus.Returned))
             {
                 continue;
             }
 
-            var copy = _libraryService.GetBookCopyById(loan.BookCopyId);
-            var book = copy is null ? null : _libraryService.GetBookById(copy.BookId);
-            var reader = _libraryService.GetReaderById(loan.ReaderId);
-            if (copy is null || book is null || reader is null)
+            if (!copiesById.TryGetValue(loan.BookCopyId, out var copy) ||
+                !booksById.TryGetValue(copy.BookId, out var book) ||
+                !readersById.TryGetValue(loan.ReaderId, out var reader))
             {
                 continue;
             }
@@ -192,7 +204,7 @@ public sealed class LoansViewModel : ObservableObject
                 copy.InventoryNumber,
                 reader.FullName,
                 reader.ReaderNumber,
-                today));
+                daysOverdue));
         }
 
         Loans.Clear();

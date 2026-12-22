@@ -8,11 +8,17 @@ namespace SchoolLibrary.Application;
 public sealed class LibraryService
 {
     private readonly ILibraryRepository _repository;
+    private readonly TimeProvider _timeProvider;
 
-    public LibraryService(ILibraryRepository repository)
+    public LibraryService(ILibraryRepository repository, TimeProvider? timeProvider = null)
     {
+        ArgumentNullException.ThrowIfNull(repository);
         _repository = repository;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
+
+    public DateOnly GetCurrentDate() =>
+        DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
 
     public IReadOnlyList<Book> GetAllBooks() =>
         _repository.GetAllBooks()
@@ -21,8 +27,54 @@ public sealed class LibraryService
 
     public Book? GetBookById(Guid id) => _repository.GetBookById(id);
 
-    public OperationResult<Book> AddBook(Book book)
+    public IReadOnlyList<Book> SearchBooks(string? searchText)
     {
+        var copiesByBook = _repository.GetAllCopies()
+            .GroupBy(copy => copy.BookId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyCollection<BookCopy>)group.ToList());
+        var books = _repository.GetAllBooks();
+
+        return books
+            .Where(book => MatchesBookSearch(
+                book,
+                copiesByBook.TryGetValue(book.Id, out var copies) ? copies : Array.Empty<BookCopy>(),
+                searchText))
+            .OrderBy(book => book.Title, StringComparer.CurrentCulture)
+            .ToList();
+    }
+
+    public static bool MatchesBookSearch(
+        Book book,
+        IReadOnlyCollection<BookCopy> copies,
+        string? searchText)
+    {
+        ArgumentNullException.ThrowIfNull(book);
+        ArgumentNullException.ThrowIfNull(copies);
+
+        var term = searchText?.Trim();
+        return string.IsNullOrEmpty(term) ||
+               book.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+               book.Author.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+               book.Genre.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+               copies.Any(copy =>
+                   copy.InventoryNumber.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public BookAvailability GetBookAvailability(Guid bookId)
+    {
+        var copies = _repository.GetCopiesByBookId(bookId);
+        return new BookAvailability(
+            copies.Count,
+            copies.Count(copy => copy.Status == BookCopyStatus.Available));
+    }
+
+    public OperationResult<Book> AddBook(Book? book)
+    {
+        if (book is null)
+        {
+            return OperationResult<Book>.Failure("Данните за книгата са задължителни.");
+        }
+
         var error = ValidateBook(book);
         if (error is not null)
         {
@@ -40,8 +92,13 @@ public sealed class LibraryService
             : OperationResult<Book>.Failure("Книгата не може да бъде добавена.");
     }
 
-    public OperationResult<Book> UpdateBook(Book book)
+    public OperationResult<Book> UpdateBook(Book? book)
     {
+        if (book is null)
+        {
+            return OperationResult<Book>.Failure("Данните за книгата са задължителни.");
+        }
+
         var error = ValidateBook(book);
         if (error is not null)
         {
@@ -71,8 +128,13 @@ public sealed class LibraryService
 
     public BookCopy? GetBookCopyById(Guid id) => _repository.GetBookCopyById(id);
 
-    public OperationResult<BookCopy> AddBookCopy(BookCopy copy)
+    public OperationResult<BookCopy> AddBookCopy(BookCopy? copy)
     {
+        if (copy is null)
+        {
+            return OperationResult<BookCopy>.Failure("Данните за екземпляра са задължителни.");
+        }
+
         var error = ValidateBookCopy(copy);
         if (error is not null)
         {
@@ -103,8 +165,13 @@ public sealed class LibraryService
             : OperationResult<BookCopy>.Failure("Екземплярът не може да бъде добавен.");
     }
 
-    public OperationResult<BookCopy> UpdateBookCopy(BookCopy copy)
+    public OperationResult<BookCopy> UpdateBookCopy(BookCopy? copy)
     {
+        if (copy is null)
+        {
+            return OperationResult<BookCopy>.Failure("Данните за екземпляра са задължителни.");
+        }
+
         var error = ValidateBookCopy(copy);
         if (error is not null)
         {
@@ -151,8 +218,13 @@ public sealed class LibraryService
 
     public Reader? GetReaderById(Guid id) => _repository.GetReaderById(id);
 
-    public OperationResult<Reader> AddReader(Reader reader)
+    public OperationResult<Reader> AddReader(Reader? reader)
     {
+        if (reader is null)
+        {
+            return OperationResult<Reader>.Failure("Данните за читателя са задължителни.");
+        }
+
         var error = ValidateReader(reader);
         if (error is not null)
         {
@@ -177,8 +249,13 @@ public sealed class LibraryService
             : OperationResult<Reader>.Failure("Читателят не може да бъде добавен.");
     }
 
-    public OperationResult<Reader> UpdateReader(Reader reader)
+    public OperationResult<Reader> UpdateReader(Reader? reader)
     {
+        if (reader is null)
+        {
+            return OperationResult<Reader>.Failure("Данните за читателя са задължителни.");
+        }
+
         var error = ValidateReader(reader);
         if (error is not null)
         {
@@ -225,9 +302,9 @@ public sealed class LibraryService
             return "Категорията на книгата е задължителна.";
         }
 
-        if (book.PublicationYear is < 1000 || book.PublicationYear > DateTime.Today.Year)
+        if (book.PublicationYear is < 1000 || book.PublicationYear > GetCurrentDate().Year)
         {
-            return $"Годината на издаване трябва да е между 1000 и {DateTime.Today.Year}.";
+            return $"Годината на издаване трябва да е между 1000 и {GetCurrentDate().Year}.";
         }
 
         return null;
@@ -348,15 +425,27 @@ public sealed class LibraryService
 
     public Loan? GetLoanById(Guid id) => _repository.GetLoanById(id);
 
-    public IReadOnlyList<Loan> GetOverdueLoans(DateOnly asOfDate) =>
-        _repository.GetActiveLoans()
-            .Where(loan => loan.DueDate < asOfDate)
+    public IReadOnlyList<Loan> GetOverdueLoans(DateOnly? asOfDate = null)
+    {
+        var date = asOfDate ?? GetCurrentDate();
+        return _repository.GetActiveLoans()
+            .Where(loan => GetDaysOverdue(loan, date) > 0)
             .OrderBy(loan => loan.DueDate)
             .ToList();
+    }
+
+    public int GetDaysOverdue(Loan loan, DateOnly? asOfDate = null)
+    {
+        ArgumentNullException.ThrowIfNull(loan);
+        var date = asOfDate ?? GetCurrentDate();
+        return loan.Status == LoanStatus.Active && loan.DueDate < date
+            ? date.DayNumber - loan.DueDate.DayNumber
+            : 0;
+    }
 
     /// <summary>Starts a loan for a reader and an available copy.</summary>
     public OperationResult<Loan> BorrowCopy(Guid readerId, Guid bookCopyId) =>
-        BorrowCopy(readerId, bookCopyId, DateOnly.FromDateTime(DateTime.Today));
+        BorrowCopy(readerId, bookCopyId, GetCurrentDate());
 
     internal OperationResult<Loan> BorrowCopy(
         Guid readerId,
@@ -451,7 +540,7 @@ public sealed class LibraryService
 
     /// <summary>Records the return of an active loan.</summary>
     public OperationResult<Loan> ReturnLoan(Guid loanId) =>
-        ReturnLoan(loanId, DateOnly.FromDateTime(DateTime.Today));
+        ReturnLoan(loanId, GetCurrentDate());
 
     internal OperationResult<Loan> ReturnLoan(Guid loanId, DateOnly date)
     {
